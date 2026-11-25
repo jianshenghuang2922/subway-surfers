@@ -342,7 +342,7 @@
     box-shadow: inset 0 0 0 2px rgba(255,255,255,.45), 0 3px 0 #1a6b2c;
   }
 
-  /* 账户面板：邮箱登录 / 注册 */
+  /* 账户面板：自定义账号登录 / 注册 */
   .auth-tabs { display: flex; gap: 8px; margin: 2px 0 14px; }
   .auth-tab {
     flex: 1; border: none; cursor: pointer; font-family: inherit;
@@ -392,7 +392,14 @@
   .auth-mail { font-size: 15px; color: #ffe9a8; word-break: break-all; }
   .auth-stat { font-size: 12px; color: #c9a0be; margin-top: 5px; }
   .auth-stat b { color: #ffd23f; font-weight: 400; }
-  .auth-hint { font-size: 11.5px; color: #a883a0; margin-bottom: 13px; letter-spacing: .3px; }
+  .auth-cloud {
+    display: block; margin: 0 0 13px; padding: 7px 10px; border-radius: 11px;
+    font-size: 11.5px; letter-spacing: .3px; text-align: left;
+    background: rgba(16,3,14,.55); color: #a883a0;
+    box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.08);
+  }
+  .auth-cloud.on { color: #9fe0b0; box-shadow: inset 0 0 0 1.5px rgba(90,220,140,.35); }
+  .auth-cloud.err { color: #ffb27a; box-shadow: inset 0 0 0 1.5px rgba(255,150,80,.4); }
 
   /* 一次性提示条（第一次被追捕者逮住时弹出来） */
   #toast {
@@ -669,7 +676,7 @@
     <button class="btn blue" id="btnShopBack">返回</button>
   </div>
 
-  <!-- 账户：邮箱登录 / 注册 -->
+  <!-- 账户：自定义账号 + 密码 -->
   <div class="card hidden" id="cardLogin">
     <div class="panel-title">账户</div>
     <div class="panel-sub" id="authSub">登录后金币、角色、最高分都跟着账号走</div>
@@ -681,17 +688,19 @@
 
     <div class="auth-form" id="authForm">
       <label class="auth-field">
-        <span>邮箱</span>
-        <input id="authEmail" type="email" inputmode="email" autocomplete="username"
-               placeholder="you@example.com" spellcheck="false" />
+        <span>账号</span>
+        <input id="authName" type="text" autocomplete="username" spellcheck="false"
+               autocapitalize="off" maxlength="16" placeholder="2-16 位，字母 / 数字 / 汉字" />
       </label>
       <label class="auth-field">
         <span>密码</span>
-        <input id="authPass" type="password" autocomplete="current-password" placeholder="至少 6 位" />
+        <input id="authPass" type="password" autocomplete="current-password" maxlength="32"
+               placeholder="至少 4 位" />
       </label>
       <label class="auth-field hidden" id="authPass2Row">
         <span>确认密码</span>
-        <input id="authPass2" type="password" autocomplete="new-password" placeholder="再输一次" />
+        <input id="authPass2" type="password" autocomplete="new-password" maxlength="32"
+               placeholder="再输一次" />
       </label>
       <div class="auth-err" id="authErr"></div>
       <button class="btn blue" id="authSubmit">登录</button>
@@ -702,16 +711,16 @@
       <div class="auth-user-top">
         <div class="auth-avatar" id="authAvatar"></div>
         <div>
-          <div class="auth-mail" id="authMail">—</div>
+          <div class="auth-mail" id="authWho">—</div>
           <div class="auth-stat" id="authStat">—</div>
         </div>
       </div>
-      <div class="auth-hint">数据存在这台设备的浏览器里，换设备不同步</div>
+      <div class="auth-cloud off" id="authCloud">—</div>
       <button class="btn ghost" id="btnLogout">退出登录</button>
       <button class="btn blue" id="btnAuthBack">返回</button>
     </div>
 
-    <div class="auth-note">密码只在本机校验，不上传，也找不回来</div>
+    <div class="auth-note" id="authNote">换设备也能登，进度跟着账号走</div>
   </div>
 
   <div class="card hidden" id="cardPause">
@@ -723,6 +732,7 @@
 </div>
 
 <script src="./three.min.js"></script>
+<script src="./cloud.js"></script>
 <script src="./game.js"></script>
 </body>
 </html>

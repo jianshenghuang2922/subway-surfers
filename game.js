@@ -2268,7 +2268,7 @@
 
   window.addEventListener('keydown', e => {
     const k = e.key;
-    // 在邮箱/密码输入框里打字时，别把方向键、空格、回车当成游戏操作
+    // 在账号/密码输入框里打字时，别把方向键、空格、回车当成游戏操作
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown' || k === ' ' || k === 'Spacebar') e.preventDefault();
@@ -2356,26 +2356,47 @@
   ];
 
   /* ---------------- 账户与存档 ---------------- */
-  // 本地账户：邮箱 + 密码，全部存在这台设备的 localStorage 里。
-  // 密码只做本地校验（加盐多轮哈希），不上传、不同步，也没法找回。
-  const ACC_KEY = 'subway_accounts';
+  // 自定义账号：用户名 + 密码。
+  // 本机永远存一份缓存；配了 cloud.js（Supabase）就同时推到云端，换设备能拿回来。
+  // 密码不上传，上传的是加盐哈希；登录时客户端自己算哈希去比对。
+  const ACC_KEY = 'subway_accounts';   // [{ id, name, salt, hash, at }]
   const SESS_KEY = 'subway_session';
   const SAVE_PREFIX = 'subway_save_';
   const GUEST_ID = 'guest';
+  const NAME_RE = /^[A-Za-z0-9_\u4e00-\u9fa5]{2,16}$/;
+  const PASS_MIN = 4;
 
-  let accounts = [];          // [{ id, email, salt, hash, at }]
-  let profileId = GUEST_ID;   // 'guest' 或 'acc_xxx'
+  let accounts = [];          // [{ id, name, salt, hash, at }]
+  let profileId = GUEST_ID;   // 'guest' 或账号 id
   let wallet = 0;
   let ownedChars = ['jake'];
   let curChar = 'jake';
 
+  const cloudOn = () => typeof Cloud !== 'undefined' && Cloud.enabled;
   const saveKeyFor = pid => SAVE_PREFIX + pid;
+  const normName = n => String(n || '').trim().toLowerCase();
+  const saltFor = n => 'u:' + normName(n);
+  const hashFor = (n, pass) => hashPass(pass, saltFor(n));
+  // 老版本邮箱账号带随机盐，沿用记录里的盐，别把人锁在门外
+  const hashForAcc = (acc, pass) => hashPass(pass, acc.salt || saltFor(acc.name));
 
   function loadAccounts() {
+    let raw = [];
     try {
-      const a = JSON.parse(localStorage.getItem(ACC_KEY) || '[]');
-      accounts = Array.isArray(a) ? a.filter(x => x && x.id && x.email) : [];
-    } catch (e) { accounts = []; }
+      raw = JSON.parse(localStorage.getItem(ACC_KEY) || '[]');
+    } catch (e) { raw = []; }
+    accounts = (Array.isArray(raw) ? raw : []).map(x => {
+      if (!x) return null;
+      // 老版本用邮箱注册：邮箱直接当账号名，原来那套盐和哈希不动，还能登
+      if (!x.name && x.email) {
+        return { id: x.id || normName(x.email), name: normName(x.email), salt: x.salt, hash: x.hash, at: x.at || 0 };
+      }
+      if (!x.name || !x.hash) return null;
+      return {
+        id: x.id || normName(x.name), name: normName(x.name),
+        salt: x.salt || saltFor(x.name), hash: x.hash, at: x.at || 0
+      };
+    }).filter(Boolean);
   }
   function persistAccounts() {
     try { localStorage.setItem(ACC_KEY, JSON.stringify(accounts)); } catch (e) {}
@@ -2431,17 +2452,63 @@
     saveSave();
   }
 
-  function saveSave() {
-    try {
-      localStorage.setItem(saveKeyFor(profileId), JSON.stringify({
-        wallet: wallet, owned: ownedChars, char: curChar, best: best, at: Date.now()
-      }));
-    } catch (e) {}
+  function snapshot() {
+    return { wallet: wallet, owned: ownedChars.slice(), char: curChar, best: best, at: Date.now() };
   }
 
-  function findAccount(email) {
-    const e = String(email || '').trim().toLowerCase();
-    return accounts.find(a => a.email === e) || null;
+  function saveSave() {
+    try {
+      localStorage.setItem(saveKeyFor(profileId), JSON.stringify(snapshot()));
+    } catch (e) {}
+    pushCloud();          // 有云端就顺手推一份，防抖过，不会每帧都打接口
+  }
+
+  function findAccount(name) {
+    const n = normName(name);
+    return accounts.find(a => a.name === n) || null;
+  }
+
+  /* ---------------- 云同步 ---------------- */
+  // off=没配云 / on=已同步 / syncing=同步中 / error=云端失败（本机照常存）
+  let cloudState = 'off';
+  let pushTimer = 0;
+
+  function renderCloudState() {
+    if (elAuthCloud) {
+      let t, cls;
+      if (!cloudOn()) { t = '云同步未开启 · 数据只存这台设备'; cls = 'auth-cloud off'; }
+      else if (!currentAccount()) { t = '云同步已就绪 · 登录后自动上传'; cls = 'auth-cloud on'; }
+      else if (cloudState === 'syncing') { t = '正在同步到云端…'; cls = 'auth-cloud on'; }
+      else if (cloudState === 'error') { t = '云端同步失败 · 已存本机'; cls = 'auth-cloud err'; }
+      else { t = '已同步到云端 · 换设备登录同一个账号即可'; cls = 'auth-cloud on'; }
+      elAuthCloud.textContent = t;
+      elAuthCloud.className = cls;
+    }
+    if (elAuthNote) {
+      elAuthNote.textContent = cloudOn()
+        ? '密码不上传，只把加盐哈希发给云端校验'
+        : '云同步未开启 · 数据只存这台设备，清缓存就没了';
+    }
+  }
+
+  // 防抖上传：连点买东西不会打十次接口。
+  // 账号和存档在调用这一刻就抓下来，1 秒后切了档也不会把 A 的存档写成 B 的
+  function pushCloud(delay) {
+    if (!cloudOn()) return;
+    const acc = currentAccount();
+    if (!acc) return;
+    const payload = snapshot();
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => {
+      cloudState = 'syncing'; renderCloudState();
+      Cloud.push(acc.name, acc.hash, payload).then(r => {
+        cloudState = r.ok ? 'on' : 'error';
+        renderCloudState();
+        if (!r.ok && r.err !== 'off' && r.err !== 'bad_pass') {
+          showToast('云同步失败：' + Cloud.msg(r));
+        }
+      });
+    }, delay === undefined ? 1200 : delay);
   }
 
   function applyChar(id) {
@@ -2479,16 +2546,18 @@
   const elAuthTabs = document.getElementById('authTabs');
   const elAuthForm = document.getElementById('authForm');
   const elAuthUser = document.getElementById('authUser');
-  const elAuthEmail = document.getElementById('authEmail');
+  const elAuthName = document.getElementById('authName');
   const elAuthPass = document.getElementById('authPass');
   const elAuthPass2 = document.getElementById('authPass2');
   const elAuthPass2Row = document.getElementById('authPass2Row');
   const elAuthErr = document.getElementById('authErr');
   const elAuthSubmit = document.getElementById('authSubmit');
   const elAuthSub = document.getElementById('authSub');
-  const elAuthMail = document.getElementById('authMail');
+  const elAuthWho = document.getElementById('authWho');
   const elAuthStat = document.getElementById('authStat');
   const elAuthAvatar = document.getElementById('authAvatar');
+  const elAuthCloud = document.getElementById('authCloud');
+  const elAuthNote = document.getElementById('authNote');
 
   const fmtNum = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const hex6 = n => '#' + ('000000' + n.toString(16)).slice(-6);
@@ -2519,7 +2588,7 @@
     if (elMenuName) elMenuName.textContent = c.name;
     if (elMenuLevel) elMenuLevel.textContent = menuLevel();
     const acc = currentAccount();
-    if (elMenuSub) elMenuSub.textContent = acc ? acc.email : '游客 · 点此登录';
+    if (elMenuSub) elMenuSub.textContent = acc ? acc.name : '游客 · 点此登录';
     if (elBtnProfile) elBtnProfile.classList.toggle('guest', !acc);
   }
 
@@ -2552,18 +2621,20 @@
       if (elAuthUser) elAuthUser.classList.add('hidden');
       if (elAuthTabs) elAuthTabs.classList.remove('hidden');
       setAuthMode(authMode);
+      renderCloudState();
       return;
     }
     if (elAuthForm) elAuthForm.classList.add('hidden');
     if (elAuthUser) elAuthUser.classList.remove('hidden');
     if (elAuthTabs) elAuthTabs.classList.add('hidden');
     if (elAuthSub) elAuthSub.textContent = '已登录，数据跟着这个账号走';
-    if (elAuthMail) elAuthMail.textContent = acc.email;
+    if (elAuthWho) elAuthWho.textContent = acc.name;
     const c = CHARS.find(x => x.id === curChar) || CHARS[0];
     if (elAuthAvatar) elAuthAvatar.innerHTML = figHTML(c);
     if (elAuthStat) elAuthStat.innerHTML =
       '金币 <b>' + fmtNum(wallet) + '</b> · 角色 <b>' + ownedChars.length + '</b>/' +
       CHARS.length + ' · 最高分 <b>' + fmtNum(best) + '</b>';
+    renderCloudState();
   }
 
   function openAuth() {
@@ -2581,12 +2652,12 @@
     renderMenu();
     try { localStorage.setItem(SESS_KEY, acc.id); } catch (e) {}
     renderAuth();
-    showToast('已登录 ' + acc.email);
+    showToast('已登录 ' + acc.name);
     showCard(cardStart);
   }
 
   function doLogout() {
-    saveSave();
+    pushCloud(0);                   // 退出前把这份档推上去
     profileId = GUEST_ID;
     loadSave();
     applyChar(curChar);
@@ -2599,36 +2670,78 @@
     showCard(cardStart);
   }
 
-  function doRegister(email, pass, pass2) {
-    const em = String(email || '').trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)) return '邮箱格式不对';
-    if (!pass || pass.length < 6) return '密码至少 6 位';
+  // 注册：先问云端（配了的话），成功再把账号写进本机。
+  // 返回 null = 成功，返回字符串 = 给玩家看的错误
+  async function doRegister(name, pass, pass2) {
+    const nm = normName(name);
+    if (!NAME_RE.test(nm)) return '账号 2-16 位，只能字母 / 数字 / 下划线 / 汉字';
+    if (!pass || pass.length < PASS_MIN) return '密码至少 ' + PASS_MIN + ' 位';
     if (pass !== pass2) return '两次输入的密码不一样';
-    if (findAccount(em)) return '这个邮箱已经注册过了，直接登录';
+    if (findAccount(nm)) return '这个账号已经有人用了，换一个';
 
-    const salt = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-    const acc = {
-      id: 'acc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      email: em, salt: salt, hash: hashPass(pass, salt), at: Date.now()
-    };
+    const hash = hashFor(nm, pass);
+
+    if (cloudOn()) {
+      cloudState = 'syncing'; renderCloudState();
+      const r = await Cloud.register(nm, hash, snapshot());
+      cloudState = r.ok ? 'on' : 'error';
+      renderCloudState();
+      if (!r.ok) {
+        if (r.err === 'name_taken') return '这个账号在云端已经有人用了，换一个';
+        if (r.err === 'net' || r.err === 'http' || r.err === 'empty') {
+          return '连不上云端（' + Cloud.msg(r) + '），换个网络再试';
+        }
+        return '注册失败：' + Cloud.msg(r);
+      }
+    }
+
+    const acc = { id: nm, name: nm, salt: saltFor(nm), hash: hash, at: Date.now() };
     accounts.push(acc);
     persistAccounts();
 
     // 把当前（游客）进度带进新账号，注册完不用从头攒钱
-    try {
-      localStorage.setItem(saveKeyFor(acc.id), JSON.stringify({
-        wallet: wallet, owned: ownedChars.slice(), char: curChar, best: best, at: Date.now()
-      }));
-    } catch (e) {}
+    try { localStorage.setItem(saveKeyFor(acc.id), JSON.stringify(snapshot())); } catch (e) {}
 
     loginAs(acc);
     return null;
   }
 
-  function doLogin(email, pass) {
-    const acc = findAccount(email);
-    if (!acc) return '没有这个邮箱，先注册一个';
-    if (acc.hash !== hashPass(pass, acc.salt)) return '密码不对';
+  async function doLogin(name, pass) {
+    const nm = normName(name);
+    if (!nm) return '先填账号';
+    if (!pass) return '先填密码';
+
+    let acc = findAccount(nm);
+
+    if (cloudOn()) {
+      const hash = hashFor(nm, pass);
+      cloudState = 'syncing'; renderCloudState();
+      const r = await Cloud.login(nm, hash);
+      cloudState = r.ok ? 'on' : 'error';
+      renderCloudState();
+
+      if (r.ok) {
+        if (!acc) {
+          acc = { id: nm, name: nm, salt: saltFor(nm), hash: hash, at: Date.now() };
+          accounts.push(acc);
+          persistAccounts();
+        }
+        // 云端存档覆盖本机，换设备也能接着玩
+        if (r.save && typeof r.save === 'object' && typeof r.save.wallet === 'number') {
+          try { localStorage.setItem(saveKeyFor(acc.id), JSON.stringify(r.save)); } catch (e) {}
+        }
+        loginAs(acc);
+        return null;
+      }
+      if (r.err === 'no_user') return '没有这个账号，先注册一个';
+      if (r.err === 'bad_pass') return '密码不对';
+      // 云端连不上：本机有同样的账号就先用本机的，别把人挡在门外
+      if (acc && hashForAcc(acc, pass) === acc.hash) { loginAs(acc); return null; }
+      return '连不上云端（' + Cloud.msg(r) + '），稍后再试';
+    }
+
+    if (!acc) return '没有这个账号，先注册一个';
+    if (hashForAcc(acc, pass) !== acc.hash) return '密码不对';
     loginAs(acc);
     return null;
   }
@@ -2720,15 +2833,24 @@
     });
   }
   if (elAuthSubmit) {
-    elAuthSubmit.addEventListener('click', () => {
-      const err = authMode === 'reg'
-        ? doRegister(elAuthEmail.value, elAuthPass.value, elAuthPass2.value)
-        : doLogin(elAuthEmail.value, elAuthPass.value);
+    elAuthSubmit.addEventListener('click', async () => {
+      if (elAuthSubmit.disabled) return;
+      elAuthSubmit.disabled = true;
+      authErr('');
+      let err;
+      try {
+        err = authMode === 'reg'
+          ? await doRegister(elAuthName.value, elAuthPass.value, elAuthPass2.value)
+          : await doLogin(elAuthName.value, elAuthPass.value);
+      } catch (e) {
+        err = '出错了：' + ((e && e.message) || e);
+      }
+      elAuthSubmit.disabled = false;
       if (err) authErr(err);
     });
   }
   // 输入框里回车直接提交，别让全局键盘事件把它吃掉
-  [elAuthEmail, elAuthPass, elAuthPass2].forEach(inp => {
+  [elAuthName, elAuthPass, elAuthPass2].forEach(inp => {
     if (!inp) return;
     inp.addEventListener('keydown', e => {
       if (e.key === 'Enter') {
@@ -3401,27 +3523,30 @@
   // 调试：?ui=acc 跑一遍账户闭环（注册 → 加钱 → 退出 → 错密码 → 正确登录 → 重复注册），
   // 验证每个账号的存档是真的隔离
   if (/[?&]ui=acc/.test(location.search)) {
-    const out = [];
-    out.push('guest=' + wallet);
+    (async () => {
+      const out = [];
+      out.push('guest=' + wallet);
 
-    const e1 = doRegister('test@a.com', '123456', '123456');
-    out.push('reg=' + (e1 || 'ok') + ' wallet=' + wallet);
+      const e1 = await doRegister('testuser', '1234', '1234');
+      out.push('reg=' + (e1 || 'ok') + ' wallet=' + wallet);
 
-    wallet += 500; saveSave();
-    out.push('add500=' + wallet);
+      wallet += 500; saveSave();
+      out.push('add500=' + wallet);
 
-    doLogout();
-    out.push('logout wallet=' + wallet + ' pid=' + profileId);
+      doLogout();
+      out.push('logout=' + wallet + '/' + profileId);
 
-    out.push('badpass=' + (doLogin('test@a.com', 'wrongpass') || 'ok'));
+      out.push('badpass=' + (await doLogin('testuser', 'nope')));
+      out.push('short=' + (await doRegister('a', '1234', '1234')));
+      out.push('badname=' + (await doRegister('a b', '1234', '1234')));
+      out.push('login=' + ((await doLogin('testuser', '1234')) || 'ok') + ' wallet=' + wallet);
+      out.push('dup=' + (await doRegister('testuser', '1234', '1234')));
+      out.push('case=' + ((await doLogin('TESTUSER', '1234')) || 'ok'));
+      out.push('cloud=' + (cloudOn() ? 'on' : 'off'));
 
-    const e3 = doLogin('test@a.com', '123456');
-    out.push('login=' + (e3 || 'ok') + ' wallet=' + wallet);
-
-    out.push('dup=' + (doRegister('test@a.com', '123456', '123456') || 'ok'));
-
-    document.title = 'ACC ' + out.join(' | ');
-    if (bootPanel === 'login') openAuth();   // 截图用：跑完闭环停在账户面板
+      document.title = 'ACC ' + out.join(' | ');
+      if (bootPanel === 'login') openAuth();   // 截图用：跑完闭环停在账户面板
+    })();
   }
 
   // 调试：?ui=probe 量头像里小人的实际布局盒，排查被裁的问题
