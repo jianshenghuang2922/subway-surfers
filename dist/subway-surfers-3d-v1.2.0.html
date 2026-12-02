@@ -3319,6 +3319,8 @@ var Cloud = (function () {
   // off=没配云 / on=已同步 / syncing=同步中 / error=云端失败（本机照常存）
   let cloudState = 'off';
   let pushTimer = 0;
+  // 启动读档时别往云端推：本机可能是旧的，一开机就把云端新档盖了
+  let suppressPush = true;
 
   function renderCloudState() {
     if (elAuthCloud) {
@@ -3341,7 +3343,7 @@ var Cloud = (function () {
   // 防抖上传：连点买东西不会打十次接口。
   // 账号和存档在调用这一刻就抓下来，1 秒后切了档也不会把 A 的存档写成 B 的
   function pushCloud(delay) {
-    if (!cloudOn()) return;
+    if (!cloudOn() || suppressPush) return;
     const acc = currentAccount();
     if (!acc) return;
     const payload = snapshot();
@@ -3727,6 +3729,7 @@ var Cloud = (function () {
   renderChars();
   renderShop();
   renderMenu();
+  suppressPush = false;   // 读完档了，之后的每次 saveSave 才往云端推
 
   // 调试：?panel=chars|shop|login 直接打开对应面板，方便截图。
   // 真正的 showCard 放在文件末尾的初始化里（那里会覆盖这里），所以只记下要开哪张
