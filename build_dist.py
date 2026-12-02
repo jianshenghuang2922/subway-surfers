@@ -49,8 +49,7 @@ def main():
     write(single, out)
 
     zip_path = os.path.join(DIST, 'subway-surfers-3d-v%s.zip' % ver)
-    files = ['index.html', 'game.js', 'cloud.js', 'three.min.js',
-             'README.md', 'SUPABASE_SETUP.md']
+    files = ['index.html', 'game.js', 'three.min.js', 'README.md']
     with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
         for name in files:
             p = os.path.join(ROOT, name)

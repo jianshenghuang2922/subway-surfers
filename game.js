@@ -1817,19 +1817,18 @@
   const cardPause = document.getElementById('cardPause');
   const cardChars = document.getElementById('cardChars');
   const cardShop = document.getElementById('cardShop');
-  const cardLogin = document.getElementById('cardLogin');
   const oScore = document.getElementById('oScore');
   const oDist = document.getElementById('oDist');
   const oCoins = document.getElementById('oCoins');
   const oBest = document.getElementById('oBest');
 
   function showCard(which) {
-    [cardStart, cardOver, cardPause, cardChars, cardShop, cardLogin].forEach(c => c.classList.add('hidden'));
+    [cardStart, cardOver, cardPause, cardChars, cardShop].forEach(c => c.classList.add('hidden'));
     // 主菜单是全屏布局，暗角要淡一点，不然两侧按钮糊成一片
     overlay.classList.toggle('menu-mode', which === cardStart);
-    // 主菜单/角色/商店/账户有自己的资源显示，游戏里的分数/金币 HUD 收起来
+    // 主菜单/角色/商店有自己的资源显示，游戏里的分数/金币 HUD 收起来
     if (elHud) elHud.classList.toggle('off',
-      which === cardStart || which === cardChars || which === cardShop || which === cardLogin);
+      which === cardStart || which === cardChars || which === cardShop);
     if (which) {
       overlay.classList.remove('hide');
       which.classList.remove('hidden');
@@ -2355,91 +2354,38 @@
       pack: 0xc02a2a, pack2: 0x6a1414, glove: 0xc02a2a }
   ];
 
-  /* ---------------- 账户与存档 ---------------- */
-  // 自定义账号：用户名 + 密码。
-  // 本机永远存一份缓存；配了 cloud.js（Supabase）就同时推到云端，换设备能拿回来。
-  // 密码不上传，上传的是加盐哈希；登录时客户端自己算哈希去比对。
-  const ACC_KEY = 'subway_accounts';   // [{ id, name, salt, hash, at }]
-  const SESS_KEY = 'subway_session';
-  const SAVE_PREFIX = 'subway_save_';
-  const GUEST_ID = 'guest';
-  const NAME_RE = /^[A-Za-z0-9_\u4e00-\u9fa5]{2,16}$/;
-  const PASS_MIN = 4;
+  /* ---------------- 本地存档 ---------------- */
+  // 一份存档，一台设备，存 localStorage：金币 / 已解锁角色 / 当前角色 / 最高分。
+  // 没有账号、没有后端——清浏览器数据就没了。这是有意的取舍，别指望它跨设备。
+  const SAVE_KEY = 'subway_save_v1';
+  const LEGACY = { wallet: 'subway_wallet', owned: 'subway_owned', char: 'subway_char', best: 'subway_best' };
 
-  let accounts = [];          // [{ id, name, salt, hash, at }]
-  let profileId = GUEST_ID;   // 'guest' 或账号 id
   let wallet = 0;
   let ownedChars = ['jake'];
   let curChar = 'jake';
 
-  const cloudOn = () => typeof Cloud !== 'undefined' && Cloud.enabled;
-  const saveKeyFor = pid => SAVE_PREFIX + pid;
-  const normName = n => String(n || '').trim().toLowerCase();
-  const saltFor = n => 'u:' + normName(n);
-  const hashFor = (n, pass) => hashPass(pass, saltFor(n));
-  // 老版本邮箱账号带随机盐，沿用记录里的盐，别把人锁在门外
-  const hashForAcc = (acc, pass) => hashPass(pass, acc.salt || saltFor(acc.name));
-
-  function loadAccounts() {
-    let raw = [];
-    try {
-      raw = JSON.parse(localStorage.getItem(ACC_KEY) || '[]');
-    } catch (e) { raw = []; }
-    accounts = (Array.isArray(raw) ? raw : []).map(x => {
-      if (!x) return null;
-      // 老版本用邮箱注册：邮箱直接当账号名，原来那套盐和哈希不动，还能登
-      if (!x.name && x.email) {
-        return { id: x.id || normName(x.email), name: normName(x.email), salt: x.salt, hash: x.hash, at: x.at || 0 };
-      }
-      if (!x.name || !x.hash) return null;
-      return {
-        id: x.id || normName(x.name), name: normName(x.name),
-        salt: x.salt || saltFor(x.name), hash: x.hash, at: x.at || 0
-      };
-    }).filter(Boolean);
-  }
-  function persistAccounts() {
-    try { localStorage.setItem(ACC_KEY, JSON.stringify(accounts)); } catch (e) {}
-  }
-  function currentAccount() {
-    return accounts.find(a => a.id === profileId) || null;
-  }
-
-  // 加盐 + 500 轮混合，挡住"打开控制台一眼看到明文密码"。
-  // 本地账户不是真安全，别拿它当密码库用
-  function hashPass(pass, salt) {
-    let h1 = 0x811c9dc5, h2 = 0x1000193;
-    let s = salt + '|' + pass + '|subway';
-    for (let r = 0; r < 500; r++) {
-      for (let i = 0; i < s.length; i++) {
-        const c = s.charCodeAt(i) + r;
-        h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
-        h2 = (h2 + Math.imul(c, 2654435761)) >>> 0;
-        h2 = (h2 ^ (h2 >>> 13)) >>> 0;
-      }
-      s = h1.toString(16) + h2.toString(16);
-    }
-    return ('00000000' + h1.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8);
-  }
-
   function loadSave() {
     let d = null;
     try {
-      const raw = localStorage.getItem(saveKeyFor(profileId));
+      const raw = localStorage.getItem(SAVE_KEY);
       if (raw) d = JSON.parse(raw);
-      else if (profileId === GUEST_ID) {
-        // 老版本没分档：把旧的三个键迁进游客档，进度不丢
-        const w = localStorage.getItem('subway_wallet');
+    } catch (e) { d = null; }
+
+    // 老版本把四个值拆成四个键存：读一次迁进新格式，进度不丢
+    if (!d) {
+      try {
+        const w = localStorage.getItem(LEGACY.wallet);
         if (w !== null) {
           d = {
             wallet: parseInt(w, 10) || 0,
-            owned: JSON.parse(localStorage.getItem('subway_owned') || '["jake"]'),
-            char: localStorage.getItem('subway_char') || 'jake',
-            best: parseInt(localStorage.getItem('subway_best') || '0', 10) || 0
+            owned: JSON.parse(localStorage.getItem(LEGACY.owned) || '["jake"]'),
+            char: localStorage.getItem(LEGACY.char) || 'jake',
+            best: parseInt(localStorage.getItem(LEGACY.best) || '0', 10) || 0
           };
+          Object.keys(LEGACY).forEach(k => localStorage.removeItem(LEGACY[k]));
         }
-      }
-    } catch (e) { d = null; }
+      } catch (e) {}
+    }
 
     // 新档第一次进送 800 启动资金，不然商店点开全是买不起的
     wallet = d && typeof d.wallet === 'number' ? d.wallet : 800;
@@ -2452,65 +2398,12 @@
     saveSave();
   }
 
-  function snapshot() {
-    return { wallet: wallet, owned: ownedChars.slice(), char: curChar, best: best, at: Date.now() };
-  }
-
   function saveSave() {
     try {
-      localStorage.setItem(saveKeyFor(profileId), JSON.stringify(snapshot()));
+      localStorage.setItem(SAVE_KEY, JSON.stringify({
+        wallet: wallet, owned: ownedChars, char: curChar, best: best, at: Date.now()
+      }));
     } catch (e) {}
-    pushCloud();          // 有云端就顺手推一份，防抖过，不会每帧都打接口
-  }
-
-  function findAccount(name) {
-    const n = normName(name);
-    return accounts.find(a => a.name === n) || null;
-  }
-
-  /* ---------------- 云同步 ---------------- */
-  // off=没配云 / on=已同步 / syncing=同步中 / error=云端失败（本机照常存）
-  let cloudState = 'off';
-  let pushTimer = 0;
-  // 启动读档时别往云端推：本机可能是旧的，一开机就把云端新档盖了
-  let suppressPush = true;
-
-  function renderCloudState() {
-    if (elAuthCloud) {
-      let t, cls;
-      if (!cloudOn()) { t = '云同步未开启 · 数据只存这台设备'; cls = 'auth-cloud off'; }
-      else if (!currentAccount()) { t = '云同步已就绪 · 登录后自动上传'; cls = 'auth-cloud on'; }
-      else if (cloudState === 'syncing') { t = '正在同步到云端…'; cls = 'auth-cloud on'; }
-      else if (cloudState === 'error') { t = '云端同步失败 · 已存本机'; cls = 'auth-cloud err'; }
-      else { t = '已同步到云端 · 换设备登录同一个账号即可'; cls = 'auth-cloud on'; }
-      elAuthCloud.textContent = t;
-      elAuthCloud.className = cls;
-    }
-    if (elAuthNote) {
-      elAuthNote.textContent = cloudOn()
-        ? '密码不上传，只把加盐哈希发给云端校验'
-        : '云同步未开启 · 数据只存这台设备，清缓存就没了';
-    }
-  }
-
-  // 防抖上传：连点买东西不会打十次接口。
-  // 账号和存档在调用这一刻就抓下来，1 秒后切了档也不会把 A 的存档写成 B 的
-  function pushCloud(delay) {
-    if (!cloudOn() || suppressPush) return;
-    const acc = currentAccount();
-    if (!acc) return;
-    const payload = snapshot();
-    clearTimeout(pushTimer);
-    pushTimer = setTimeout(() => {
-      cloudState = 'syncing'; renderCloudState();
-      Cloud.push(acc.name, acc.hash, payload).then(r => {
-        cloudState = r.ok ? 'on' : 'error';
-        renderCloudState();
-        if (!r.ok && r.err !== 'off' && r.err !== 'bad_pass') {
-          showToast('云同步失败：' + Cloud.msg(r));
-        }
-      });
-    }, delay === undefined ? 1200 : delay);
   }
 
   function applyChar(id) {
@@ -2543,23 +2436,6 @@
   const elMenuName = document.getElementById('menuName');
   const elMenuLevel = document.getElementById('menuLevel');
   const elMenuSub = document.getElementById('menuSub');
-  const elBtnProfile = document.getElementById('btnProfile');
-  // 账户面板
-  const elAuthTabs = document.getElementById('authTabs');
-  const elAuthForm = document.getElementById('authForm');
-  const elAuthUser = document.getElementById('authUser');
-  const elAuthName = document.getElementById('authName');
-  const elAuthPass = document.getElementById('authPass');
-  const elAuthPass2 = document.getElementById('authPass2');
-  const elAuthPass2Row = document.getElementById('authPass2Row');
-  const elAuthErr = document.getElementById('authErr');
-  const elAuthSubmit = document.getElementById('authSubmit');
-  const elAuthSub = document.getElementById('authSub');
-  const elAuthWho = document.getElementById('authWho');
-  const elAuthStat = document.getElementById('authStat');
-  const elAuthAvatar = document.getElementById('authAvatar');
-  const elAuthCloud = document.getElementById('authCloud');
-  const elAuthNote = document.getElementById('authNote');
 
   const fmtNum = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const hex6 = n => '#' + ('000000' + n.toString(16)).slice(-6);
@@ -2589,163 +2465,6 @@
     if (elMenuAvatar) elMenuAvatar.innerHTML = figHTML(c);
     if (elMenuName) elMenuName.textContent = c.name;
     if (elMenuLevel) elMenuLevel.textContent = menuLevel();
-    const acc = currentAccount();
-    if (elMenuSub) elMenuSub.textContent = acc ? acc.name : '游客 · 点此登录';
-    if (elBtnProfile) elBtnProfile.classList.toggle('guest', !acc);
-  }
-
-  /* ---------------- 账户面板 ---------------- */
-  let authMode = 'login';   // 'login' | 'reg'
-
-  function authErr(msg) {
-    if (elAuthErr) elAuthErr.textContent = msg || '';
-  }
-
-  function setAuthMode(mode) {
-    authMode = mode;
-    if (elAuthTabs) {
-      [].forEach.call(elAuthTabs.querySelectorAll('.auth-tab'), b => {
-        b.classList.toggle('on', b.getAttribute('data-tab') === mode);
-      });
-    }
-    if (elAuthPass2Row) elAuthPass2Row.classList.toggle('hidden', mode !== 'reg');
-    if (elAuthSubmit) elAuthSubmit.textContent = mode === 'reg' ? '注册并登录' : '登录';
-    if (elAuthSub) elAuthSub.textContent = mode === 'reg'
-      ? '注册一个账号，当前进度会一起带过去'
-      : '登录后金币、角色、最高分都跟着账号走';
-    authErr('');
-  }
-
-  function renderAuth() {
-    const acc = currentAccount();
-    if (!acc) {
-      if (elAuthForm) elAuthForm.classList.remove('hidden');
-      if (elAuthUser) elAuthUser.classList.add('hidden');
-      if (elAuthTabs) elAuthTabs.classList.remove('hidden');
-      setAuthMode(authMode);
-      renderCloudState();
-      return;
-    }
-    if (elAuthForm) elAuthForm.classList.add('hidden');
-    if (elAuthUser) elAuthUser.classList.remove('hidden');
-    if (elAuthTabs) elAuthTabs.classList.add('hidden');
-    if (elAuthSub) elAuthSub.textContent = '已登录，数据跟着这个账号走';
-    if (elAuthWho) elAuthWho.textContent = acc.name;
-    const c = CHARS.find(x => x.id === curChar) || CHARS[0];
-    if (elAuthAvatar) elAuthAvatar.innerHTML = figHTML(c);
-    if (elAuthStat) elAuthStat.innerHTML =
-      '金币 <b>' + fmtNum(wallet) + '</b> · 角色 <b>' + ownedChars.length + '</b>/' +
-      CHARS.length + ' · 最高分 <b>' + fmtNum(best) + '</b>';
-    renderCloudState();
-  }
-
-  function openAuth() {
-    renderAuth();
-    showCard(cardLogin);
-  }
-
-  function loginAs(acc) {
-    saveSave();                     // 当前档先落盘，别丢
-    profileId = acc.id;
-    loadSave();
-    applyChar(curChar);
-    renderChars();
-    renderShop();
-    renderMenu();
-    try { localStorage.setItem(SESS_KEY, acc.id); } catch (e) {}
-    renderAuth();
-    showToast('已登录 ' + acc.name);
-    showCard(cardStart);
-  }
-
-  function doLogout() {
-    pushCloud(0);                   // 退出前把这份档推上去
-    profileId = GUEST_ID;
-    loadSave();
-    applyChar(curChar);
-    renderChars();
-    renderShop();
-    renderMenu();
-    try { localStorage.removeItem(SESS_KEY); } catch (e) {}
-    renderAuth();
-    showToast('已退出登录');
-    showCard(cardStart);
-  }
-
-  // 注册：先问云端（配了的话），成功再把账号写进本机。
-  // 返回 null = 成功，返回字符串 = 给玩家看的错误
-  async function doRegister(name, pass, pass2) {
-    const nm = normName(name);
-    if (!NAME_RE.test(nm)) return '账号 2-16 位，只能字母 / 数字 / 下划线 / 汉字';
-    if (!pass || pass.length < PASS_MIN) return '密码至少 ' + PASS_MIN + ' 位';
-    if (pass !== pass2) return '两次输入的密码不一样';
-    if (findAccount(nm)) return '这个账号已经有人用了，换一个';
-
-    const hash = hashFor(nm, pass);
-
-    if (cloudOn()) {
-      cloudState = 'syncing'; renderCloudState();
-      const r = await Cloud.register(nm, hash, snapshot());
-      cloudState = r.ok ? 'on' : 'error';
-      renderCloudState();
-      if (!r.ok) {
-        if (r.err === 'name_taken') return '这个账号在云端已经有人用了，换一个';
-        if (r.err === 'net' || r.err === 'http' || r.err === 'empty') {
-          return '连不上云端（' + Cloud.msg(r) + '），换个网络再试';
-        }
-        return '注册失败：' + Cloud.msg(r);
-      }
-    }
-
-    const acc = { id: nm, name: nm, salt: saltFor(nm), hash: hash, at: Date.now() };
-    accounts.push(acc);
-    persistAccounts();
-
-    // 把当前（游客）进度带进新账号，注册完不用从头攒钱
-    try { localStorage.setItem(saveKeyFor(acc.id), JSON.stringify(snapshot())); } catch (e) {}
-
-    loginAs(acc);
-    return null;
-  }
-
-  async function doLogin(name, pass) {
-    const nm = normName(name);
-    if (!nm) return '先填账号';
-    if (!pass) return '先填密码';
-
-    let acc = findAccount(nm);
-
-    if (cloudOn()) {
-      const hash = hashFor(nm, pass);
-      cloudState = 'syncing'; renderCloudState();
-      const r = await Cloud.login(nm, hash);
-      cloudState = r.ok ? 'on' : 'error';
-      renderCloudState();
-
-      if (r.ok) {
-        if (!acc) {
-          acc = { id: nm, name: nm, salt: saltFor(nm), hash: hash, at: Date.now() };
-          accounts.push(acc);
-          persistAccounts();
-        }
-        // 云端存档覆盖本机，换设备也能接着玩
-        if (r.save && typeof r.save === 'object' && typeof r.save.wallet === 'number') {
-          try { localStorage.setItem(saveKeyFor(acc.id), JSON.stringify(r.save)); } catch (e) {}
-        }
-        loginAs(acc);
-        return null;
-      }
-      if (r.err === 'no_user') return '没有这个账号，先注册一个';
-      if (r.err === 'bad_pass') return '密码不对';
-      // 云端连不上：本机有同样的账号就先用本机的，别把人挡在门外
-      if (acc && hashForAcc(acc, pass) === acc.hash) { loginAs(acc); return null; }
-      return '连不上云端（' + Cloud.msg(r) + '），稍后再试';
-    }
-
-    if (!acc) return '没有这个账号，先注册一个';
-    if (hashForAcc(acc, pass) !== acc.hash) return '密码不对';
-    loginAs(acc);
-    return null;
   }
 
   function renderChars() {
@@ -2823,46 +2542,6 @@
     renderShop(); showCard(cardStart);
   });
 
-  /* ---------------- 账户面板事件 ---------------- */
-  if (elBtnProfile) elBtnProfile.addEventListener('click', openAuth);
-  document.getElementById('authBack').addEventListener('click', () => showCard(cardStart));
-  document.getElementById('btnAuthBack').addEventListener('click', () => showCard(cardStart));
-  document.getElementById('btnLogout').addEventListener('click', doLogout);
-  if (elAuthTabs) {
-    elAuthTabs.addEventListener('click', e => {
-      const b = e.target.closest('.auth-tab');
-      if (b) setAuthMode(b.getAttribute('data-tab'));
-    });
-  }
-  if (elAuthSubmit) {
-    elAuthSubmit.addEventListener('click', async () => {
-      if (elAuthSubmit.disabled) return;
-      elAuthSubmit.disabled = true;
-      authErr('');
-      let err;
-      try {
-        err = authMode === 'reg'
-          ? await doRegister(elAuthName.value, elAuthPass.value, elAuthPass2.value)
-          : await doLogin(elAuthName.value, elAuthPass.value);
-      } catch (e) {
-        err = '出错了：' + ((e && e.message) || e);
-      }
-      elAuthSubmit.disabled = false;
-      if (err) authErr(err);
-    });
-  }
-  // 输入框里回车直接提交，别让全局键盘事件把它吃掉
-  [elAuthName, elAuthPass, elAuthPass2].forEach(inp => {
-    if (!inp) return;
-    inp.addEventListener('keydown', e => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (elAuthSubmit) elAuthSubmit.click();
-      }
-    });
-  });
-
   // 侧栏里还没做的功能：点一下给个提示，别让人以为是坏了
   document.querySelectorAll('.side-btn.soon').forEach(b => {
     b.addEventListener('click', () => {
@@ -2870,19 +2549,12 @@
     });
   });
 
-  // 账户：先读账号表，再看有没有登录过（刷新页面保持登录）
-  loadAccounts();
-  try {
-    const sid = localStorage.getItem(SESS_KEY);
-    if (sid && accounts.find(a => a.id === sid)) profileId = sid;
-  } catch (e) {}
-
+  // 读本地存档
   loadSave();
   applyChar(curChar);
   renderChars();
   renderShop();
   renderMenu();
-  suppressPush = false;   // 读完档了，之后的每次 saveSave 才往云端推
 
   // 调试：?panel=chars|shop|login 直接打开对应面板，方便截图。
   // 真正的 showCard 放在文件末尾的初始化里（那里会覆盖这里），所以只记下要开哪张
@@ -3481,10 +3153,6 @@
   resetGame();
   if (bootPanel === 'chars') showCard(cardChars);
   else if (bootPanel === 'shop') showCard(cardShop);
-  else if (bootPanel === 'login') {
-    if (/[?&]tab=reg/.test(location.search)) authMode = 'reg';   // 截图用：直接停在注册页
-    openAuth();
-  }
   else showCard(cardStart);   // 主菜单：套全屏布局、收起游戏 HUD
   requestAnimationFrame(loop);
 
@@ -3511,50 +3179,21 @@
       ' coin=' + (elMenuCoin ? elMenuCoin.textContent : '-');
   }
 
-  // 调试：?ui=reset 清掉全部本地存档与账号，回到第一次玩的状态
+  // 调试：?ui=reset 清掉本地存档，回到第一次玩的状态
   if (/[?&]ui=reset/.test(location.search)) {
     try {
       Object.keys(localStorage).forEach(k => {
         if (k.indexOf('subway_') === 0) localStorage.removeItem(k);
       });
-      accounts = []; profileId = GUEST_ID;
       wallet = 800; ownedChars = ['jake']; curChar = 'jake'; best = 0;
-      applyChar(curChar); renderChars(); renderShop(); renderMenu(); renderAuth();
+      saveSave();
+      applyChar(curChar); renderChars(); renderShop(); renderMenu();
     } catch (e) {}
-  }
-
-  // 调试：?ui=acc 跑一遍账户闭环（注册 → 加钱 → 退出 → 错密码 → 正确登录 → 重复注册），
-  // 验证每个账号的存档是真的隔离
-  if (/[?&]ui=acc/.test(location.search)) {
-    (async () => {
-      const out = [];
-      out.push('guest=' + wallet);
-
-      const e1 = await doRegister('testuser', '1234', '1234');
-      out.push('reg=' + (e1 || 'ok') + ' wallet=' + wallet);
-
-      wallet += 500; saveSave();
-      out.push('add500=' + wallet);
-
-      doLogout();
-      out.push('logout=' + wallet + '/' + profileId);
-
-      out.push('badpass=' + (await doLogin('testuser', 'nope')));
-      out.push('short=' + (await doRegister('a', '1234', '1234')));
-      out.push('badname=' + (await doRegister('a b', '1234', '1234')));
-      out.push('login=' + ((await doLogin('testuser', '1234')) || 'ok') + ' wallet=' + wallet);
-      out.push('dup=' + (await doRegister('testuser', '1234', '1234')));
-      out.push('case=' + ((await doLogin('TESTUSER', '1234')) || 'ok'));
-      out.push('cloud=' + (cloudOn() ? 'on' : 'off'));
-
-      document.title = 'ACC ' + out.join(' | ');
-      if (bootPanel === 'login') openAuth();   // 截图用：跑完闭环停在账户面板
-    })();
   }
 
   // 调试：?ui=probe 量头像里小人的实际布局盒，排查被裁的问题
   if (/[?&]ui=probe/.test(location.search)) {
-    const box = (elAuthAvatar && elAuthAvatar.offsetParent) ? elAuthAvatar : elMenuAvatar;
+    const box = elMenuAvatar;
     const fig = box && box.querySelector('.ch-fig');
     if (fig) {
       const av = box.getBoundingClientRect();
