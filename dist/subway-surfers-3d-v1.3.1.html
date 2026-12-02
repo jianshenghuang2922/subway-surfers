@@ -2487,8 +2487,10 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
   let cObsCool = 0;             // 走廊缝里的矮障碍冷却：隔一行才放一个
 
   /* ---------------- 障碍生成 ---------------- */
+  let rampSpawned = 0;
   function spawnObstacle(type, lane, z, flip, vz) {
     const o = takeOb(type);
+    if (type === 'ramp') rampSpawned++;
     o.mesh.position.set(LANES[lane], 0, z);
     o.vz = vz || 0;
     // 坡道转 180° 就是下坡（楔形左右对称，转过来不会变形）
@@ -2537,13 +2539,37 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
     }
   }
 
+  // 这条车道现在最靠前（z 最小）的障碍前缘；一条都没有就返回 +Infinity
+  function laneFront(lane) {
+    const x = LANES[lane];
+    let z = Infinity;
+    for (let i = 0; i < activeObs.length; i++) {
+      const o = activeObs[i];
+      if (Math.abs(o.mesh.position.x - x) > 1.6) continue;
+      const f = o.mesh.position.z - o.d / 2;
+      if (f < z) z = f;
+    }
+    return z;
+  }
+
   // 一整列火车：同一条轨道上连着 cars 节车厢，两头各接一段坡道。
-  // 车顶连成一条长通道，跑上去以后能在顶上待好几秒，而不是一闪而过
-  function spawnTrainLane(lane, cars, z0) {
+  // 车顶连成一条长通道，跑上去以后能在顶上待好几秒，而不是一闪而过。
+  // withRamps=false 时就是纯车厢，返回值只算车厢长度
+  function spawnTrainLane(lane, cars, z0, withRamps) {
     const td = OB_DEF.train.d, rd = OB_DEF.ramp.d;
-    const zRear0 = z0 === undefined ? SPAWN_Z : z0;
+    const want = z0 === undefined ? SPAWN_Z : z0;
+    let base = want;
+
+    // 上坡道整段挂在车尾后面（再往后退 8.6 米）。后面空间不够就把整组往前挪，
+    // 否则坡道会压到上一行车厢上 —— 玩家踩上去会被瞬间抬到 4.76，判定成撞车
+    if (withRamps) {
+      const back = base + td / 2 + rd;
+      const prev = laneFront(lane);
+      if (prev < back + 0.6) base -= (back + 0.6 - prev);
+    }
+
     for (let k = 0; k < cars; k++) {
-      const o = spawnObstacle('train', lane, zRear0 - k * td);
+      const o = spawnObstacle('train', lane, base - k * td);
       // 按车道+节号定色，保证相邻车道颜色一定不同 —— 车顶上换道时靠颜色分辨左右
       if (o.tint) {
         const c = TRAIN_COLORS[(lane * 2 + k) % TRAIN_COLORS.length];
@@ -2551,8 +2577,10 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
         if (o.bodyTint) o.bodyTint.material.color.setHex(c);
       }
     }
-    attachRamps(lane, zRear0 + td / 2, zRear0 - (cars - 1) * td - td / 2);
-    return cars * td + 2 * rd;
+    if (withRamps) attachRamps(lane, base + td / 2, base - (cars - 1) * td - td / 2);
+
+    // 返回"从原始生成线到最前端"的长度，下一行按这个长度往后排
+    return (want - base) + cars * td + (withRamps ? 2 * rd : 0);
   }
 
   // 会开的火车：原版里迎面冲过来的那几列 —— 它们比地面滚得快，
@@ -2583,8 +2611,11 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
         let clear = true;
         for (let i = 0; i < activeObs.length; i++) {
           const o = activeObs[i];
-          if (o.vz || o.type === 'ramp') continue;
+          if (o.vz) continue;
           if (Math.abs(o.mesh.position.x - LANES[lane]) > 1.6) continue;
+          // 这条道上有坡道就整条跳过：快车迟早会追上它，一头扎进坡道里，
+          // 玩家正下坡时正好撞在车身上 —— 直接死，一点征兆都没有
+          if (o.type === 'ramp') { clear = false; break; }
           if (o.mesh.position.z - o.d / 2 < danger) { clear = false; break; }
         }
         if (!clear) continue;
@@ -2621,7 +2652,7 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
       const lanes = Math.random() < 0.42 ? pick([[0, 1], [1, 2]]) : [pick([0, 1, 2])];
       const cars = 2 + randInt(2);
       for (const ln of lanes) {
-        len = Math.max(len, spawnTrainLane(ln, cars, base));
+        len = Math.max(len, spawnTrainLane(ln, cars, base, true));
         occ[ln] = 1;
       }
     } else {
@@ -2666,13 +2697,21 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
   function corridorRow(base) {
     const td = OB_DEF.train.d;
     const cars = 2 + randInt(2);
-    const len = cars * td;
+    // len 是"这一行占了多长"，必须把坡道算进去：坡道两头各伸出 8.6 米，
+    // 少算的话下一行会正好长在坡道里 —— 玩家下坡时会直接撞进那节车厢
+    let len = cars * td;
 
     // 约四分之一的行接坡道：给玩家一个跑上车顶长通道的机会。
     // 车流段不接坡道 —— 坡道是地形，不能跟着车厢一起跑
-    const rampLane = (sectVz === 0 && Math.random() < 0.26) ? pick(sectWalls) : -1;
+    // 只要场上有车在跑就不放坡道：快车会从后面追上来，一头扎进坡道里，
+    // 玩家下坡时正好撞在它车身上。等它们跑过去再放，最多晚一两秒
+    let anyMoving = false;
+    for (let i = 0; i < activeObs.length; i++) {
+      if (activeObs[i].vz > 0) { anyMoving = true; break; }
+    }
+    const rampLane = (sectVz === 0 && !anyMoving && Math.random() < 0.26) ? pick(sectWalls) : -1;
     for (const ln of sectWalls) {
-      if (ln === rampLane) { spawnTrainLane(ln, cars, base); continue; }
+      if (ln === rampLane) { len = Math.max(len, spawnTrainLane(ln, cars, base, true)); continue; }
       for (let k = 0; k < cars; k++) spawnObstacle('train', ln, base - k * td, false, sectVz);
     }
     rowStat.corridor++;
@@ -2699,7 +2738,7 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
     // 行距按"车厢相对地面的速度"算：车流段的车跑得更快，
     // 生成得也得跟得上，否则墙上会裂出一道道缝
     const rel = speed + sectVz;
-    spawnTimer = len / rel + (rampLane >= 0 ? rand(0.34, 0.46) : rand(0.02, 0.10));
+    spawnTimer = len / rel + rand(0.02, 0.10);
     return len;
   }
 
@@ -3915,6 +3954,41 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
         state = 'paused';
         renderer.render(scene, camera);
       }
+      // ?overlap=N 空跑 N 秒，统计"同一车道里坡道和别的障碍在 z 上重叠"的次数。
+      // 坡道是地形，重叠意味着玩家下坡时会直接撞进别的障碍里 —— 这种布局不该出现
+      if (/[?&]overlap=(\d+)/.test(location.search)) {
+        const secs = Math.min(120, +(/[?&]overlap=(\d+)/.exec(location.search)[1]));
+        godMode = true;
+        let hits = 0, worst = 0, sample = '';
+        for (let i = 0; i < secs * 60 && state === 'playing'; i++) {
+          update(1 / 60);
+          for (let a = 0; a < activeObs.length; a++) {
+            const ra = activeObs[a];
+            if (ra.type !== 'ramp') continue;
+            for (let b = 0; b < activeObs.length; b++) {
+              const ob = activeObs[b];
+              if (ob === ra || ob.type === 'ramp') continue;
+              if (Math.abs(ob.mesh.position.x - ra.mesh.position.x) > 0.5) continue;
+              const ov = Math.min(ra.mesh.position.z + ra.d / 2, ob.mesh.position.z + ob.d / 2) -
+                         Math.max(ra.mesh.position.z - ra.d / 2, ob.mesh.position.z - ob.d / 2);
+              if (ov > 0.05) {
+                hits++;
+                if (ov > worst) {
+                  worst = ov;
+                  sample = (ra.flip ? 'down' : 'up') + '+' + ob.type +
+                    (ob.vz ? 'v' + ob.vz.toFixed(0) : '') + '@' + ob.mesh.position.z.toFixed(0);
+                }
+              }
+            }
+          }
+        }
+        document.title = 'OVL hits=' + hits + ' worst=' + worst.toFixed(2) +
+          ' ' + sample + ' ramps=' + rampSpawned +
+          ' tr=' + travel.toFixed(0) + ' sp=' + speed.toFixed(0);
+        state = 'paused';
+        renderer.render(scene, camera);
+      }
+
       // ?hit=N&hits=K&gap=F 连撞 K 次（每次间隔 F 帧，默认 100），再跑 N 帧冻结。
       // 用来验证"第一次只是被逮住、第二次才结束"；gap 拉大（如 700=11.6 秒）能验证
       // 抓捕者 10 秒后退场、再撞只是重新被逮住

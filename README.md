@@ -39,8 +39,8 @@
 
 | 文件 | 说明 |
 |---|---|
-| `subway-surfers-3d-v1.3.0.html` | 单文件版，双击即玩，不用解压 |
-| `subway-surfers-3d-v1.3.0.zip` | 多文件版，解压后双击 `index.html` |
+| `subway-surfers-3d-v1.3.1.html` | 单文件版，双击即玩，不用解压 |
+| `subway-surfers-3d-v1.3.1.zip` | 多文件版，解压后双击 `index.html` |
 
 **跑源码**：
 
@@ -296,6 +296,8 @@ sectT                          // 本段还剩多少米（用米不用秒，速�
 
 行距也是算出来的，不是拍脑袋：`spawnTimer = len / (speed + sectVz) + 随机余量`。车流段的车相对地面更快，生成也得跟上，否则墙上会裂出一道道缝。
 
+**坡道占位**：坡道两头各伸出 8.6 米，所以带坡道的一行 `len` 要按 `车厢数 × 9.6 + 17.2` 算。少算的话下一行会正好长在坡道里——玩家下坡时会直接撞进那节车厢，看起来就是"莫名其妙突然死"。上坡道挂在车尾后面，后面空间不够时整组往前挪（`spawnTrainLane` 里按 `laneFront()` 算位移）。迎面火车也会绕开有坡道的车道，否则它迟早追上来扎进坡道里。回归用 `?overlap=N` 验证：这个数必须是 0。
+
 ### 10. 追捕者状态机
 
 警察 + 警犬不在滚动的世界里，永远跟着角色跑（z 固定在 `1.95`），五个状态：
@@ -353,8 +355,8 @@ three.min.js               Three.js r150 UMD
 build_dist.py              打包脚本：内联 js → 单文件 html + zip
 docs/                      README 配图
 dist/                      发布产物
-  subway-surfers-3d-v1.3.0.html
-  subway-surfers-3d-v1.3.0.zip
+  subway-surfers-3d-v1.3.1.html
+  subway-surfers-3d-v1.3.1.zip
 ```
 
 `game.js` 内部分区（按文件顺序）：
@@ -390,6 +392,7 @@ URL 上带参数可以直接跳到某个状态，方便截图和回归测试。�
 | `?ui=buy` | 模拟"点未解锁角色 → 跳商店 → 购买"整条链路 |
 | `?ui=reset` | 清掉本地存档，回到第一次玩的状态 |
 | `?ui=probe` | 量头像里 CSS 小人的实际布局盒，排查被裁 |
+| `?overlap=N` | 空跑 N 秒，统计「坡道和其它障碍在 z 上重叠」的次数，0 才算布局合法 |
 
 ---
 
