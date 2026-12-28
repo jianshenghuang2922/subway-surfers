@@ -1,7 +1,7 @@
 # 设计文档 · 地铁跑酷 3D
 
-> 版本 v1.3.2 ｜ 最后更新 2026-12-28
-> 配套文档：[需求文档](./requirements.md)
+> 版本 v1.4.0 ｜ 最后更新 2026-12-28
+> 配套文档：[需求文档](./requirements.md) ｜ [测试文档](./testing.md) ｜ [多轮对话记录](./collaboration.md) ｜ [变更日志](../CHANGELOG.md)
 
 本文档回答「**怎么做**」。按领域分成七块：架构总览 → 角色 → 地图 → 障碍与地形 → 关卡 → 玩法系统 → 交互与技术。
 
@@ -22,26 +22,74 @@
 
 ## 0. 架构总览
 
-### 0.1 文件划分
-
-| 文件 | 职责 |
-|---|---|
-| `index.html` | 入口：内嵌 base64 WOFF2 字体 + 全部 UI 样式 + 面板 DOM |
-| `game.js` | 游戏主体：场景、角色、动画、障碍、生成器、碰撞、状态机（约 3500 行） |
-| `three.min.js` | Three.js r150 UMD |
-| `build_dist.py` | 打包：内联 js → 单文件 html + zip |
-
-`game.js` 是一个 IIFE + `'use strict'`，内部按顺序分区，没有模块系统：
+### 0.1 工程目录
 
 ```
-小工具 / 常量 → 渲染器与场景 → 天空 → 灯光
-→ 地面/道砟/枕木/钢轨 → 人行道与栅栏 → 都铎房子 → 石拱门 → 松树岩石路灯
-→ 动态装饰（灯笼/雾/蝙蝠/炊烟）→ 障碍物工厂 → 金币 → 对象池
-→ 角色骨架 → 警察与警犬 → 游戏状态 → UI → 分段与障碍生成 → 重置
-→ 输入 → 角色商店 → 本地存档 → 碰撞 → 主循环 → 追捕者 → 初始化
+地铁跑酷/
+├── index.html            入口页：UI 样式 + 面板 DOM + 加载 three 与 src/main.js
+├── README.md             项目入口文档
+├── CHANGELOG.md          版本变更日志
+├── docs/                 需求 / 设计 / 测试 / 对话记录 + images/
+├── src/                  游戏源码：31 个 ES 模块
+│   ├── main.js           入口：读档 → 换装 → 渲染面板 → 启动主循环
+│   ├── core/             util / config / state / render
+│   ├── world/            sky lights ground track sidewalk houses gates nature snow decor
+│   ├── entities/         obstacles coins pools outline runner guard
+│   ├── systems/          spawner collision save
+│   ├── ui/               hud shop boot
+│   ├── game/             flow input update
+│   └── debug/            hooks（URL 调试钩子）
+├── asset/lib/            three.min.js（Three.js r150 UMD）
+├── conf/                 serve.json（服务端口/根目录）build.json（发布清单/版本）
+├── font/                 Lilita One woff2 + fonts.css + OFL.txt
+├── server/serve.py       本地静态服务（Python 标准库，无第三方依赖）
+├── tools/build_dist.py   按 conf/build.json 打 zip 发布包
+└── tests/regression.py   无头浏览器自动化回归
 ```
 
-### 0.2 世界模型：角色不动，世界在动
+### 0.2 模块划分
+
+一个功能点一个文件，按「离游戏规则的距离」分层：
+
+| 层 | 模块 | 职责 |
+|---|---|---|
+| core | `util.js` | `rand / randInt / pick / clamp / damp / lerp / shuffle` |
+| core | `config.js` | 全部可调常量：车道、速度、重力、跳跃/滑铲时长、`OB_DEF`、`CAM_Y/CAM_Z`、`GUARD_*`、`INTRO_DUR`、`FLIP_DUR` |
+| core | `state.js` | **全部可变状态**：`S` 对象 + `player` / `rowStat` / `laneLock` |
+| core | `render.js` | 渲染器、scene、camera、`fitView()`、`baseFov/camScale` |
+| world | `sky.js` `lights.js` | 天空球三段渐变 GLSL、四盏灯 |
+| world | `ground.js` `track.js` `sidewalk.js` | 地面与道床、枕木 `InstancedMesh` + 钢轨、人行道/石基/铁栅栏 |
+| world | `houses.js` `gates.js` `nature.js` `snow.js` | 都铎房子、石拱门、松树/岩石/路灯、雪块 |
+| world | `decor.js` | 灯笼/雾/蝙蝠/炊烟与 `updateDecor()` |
+| entities | `obstacles.js` | `OB_DEF` 与五种障碍的几何/材质/工厂（`buildHurdle/Bar/Crate/Ramp/Train`） |
+| entities | `coins.js` `outline.js` `pools.js` | 金币与光晕、描边材质、对象池 `takeOb/freeOb` |
+| entities | `runner.js` `guard.js` | 玩家骨架与影子、追捕者（警察 + 警犬）与 `updateGuard()` |
+| systems | `spawner.js` | 分段与行生成：`spawnObstacle / spawnTrainLane / spawnMovingTrain / corridorRow / openRow` |
+| systems | `collision.js` | `groundHeightAt()` 地形高度、`hitTest()` 扫掠 AABB |
+| systems | `save.js` | 本地存档读写与老格式迁移 |
+| ui | `hud.js` `shop.js` `boot.js` | 面板 DOM 显隐、6 角色与商店渲染、按钮事件绑定 |
+| game | `flow.js` | 状态机：`resetGame / startGame / stumble / gameOver / moveLane / doJump / doSlide / togglePause` |
+| game | `input.js` `update.js` | 键盘 + 触屏；`update(dt)` 主更新（见 0.5） |
+| debug | `hooks.js` | 所有 URL 调试钩子，见 [测试文档](./testing.md#3-调试钩子清单) |
+
+**依赖方向**：`core ← world / entities ← systems ← game ← main.js`，`debug/hooks.js` 只被 `main.js` 在启动末尾调用。唯一的互相引用是 `ui/hud.js ↔ ui/shop.js`（hud 调 `renderMenu`，shop 调 `showCard/showToast`），两者都不在模块顶层立即调用对方的函数，ESM 下安全。
+
+### 0.3 状态为什么集中在 `S`
+
+ES 模块导出的绑定是**只读的**：`import { state } from './state.js'` 之后不能写 `state = 'playing'`。所以所有会被多个模块改写的状态都挂在一个对象上：
+
+```js
+// src/core/state.js
+export const S = { state: 'menu', speed: SPEED_START, travel: 0, coinCount: 0,
+                   sect: 'open', sectT: 0, wallet: 800, ownedChars: ['jake'], ... };
+export const player = { x: 0, y: 0, lane: 1, height: PLAYER_H, onGround: true, ... };
+export const rowStat = { one: 0, two: 0, train: 0, corridor: 0, ... };
+export const laneLock = [0, 0, 0];
+```
+
+各模块 `import { S, player } from '../core/state.js'` 后读写 `S.xxx` / `player.xxx`。好处是「谁改了状态」用 `S.` 一搜就全出来，拆分前后逻辑完全等价。
+
+### 0.4 世界模型：角色不动，世界在动
 
 最核心的一个决定：**玩家永远站在 `z = 0`，从不移动**。
 
@@ -51,7 +99,7 @@
 
 好处很直接：碰撞检测只需判断「有没有东西穿过 z=0 这条线」，玩家坐标、相机、地形查询全部退化成常量。省掉玩家位移、相机跟随，以及由它们衍生的一大堆边界 bug。
 
-### 0.3 每帧的执行顺序
+### 0.5 每帧的执行顺序
 
 顺序不是随意的，几处 bug 就出在这里：
 
@@ -471,15 +519,16 @@ score = floor(travel) * 2 + coinCount * 15
 
 | 层 | 选型 | 为什么 |
 |---|---|---|
-| 3D 渲染 | **Three.js r150**（UMD，本地 `three.min.js`，599 KB） | r150 是 UMD 版最后一个稳定分支，`<script>` 直接引，不需要构建工具 |
+| 3D 渲染 | **Three.js r150**（UMD，本地 `asset/lib/three.min.js`，599 KB） | r150 是 UMD 版最后一个稳定分支，`<script>` 直接引，不需要构建工具 |
 | 图形 API | WebGL2（Three.js 自动降级 WebGL1） | 浏览器原生，无原生依赖 |
-| 语言 | **原生 ES2017**，IIFE + `'use strict'` | 不引入 TypeScript / Babel / Webpack，改一行刷新就能看 |
+| 语言 | **原生 ES2020**，31 个 ES 模块（`<script type="module">`） | 不引入 TypeScript / Babel / Webpack，浏览器直接加载 `src/*.js`，改一行刷新就能看 |
 | 贴图 | **Canvas 2D 程序化生成**（`CanvasTexture`） | 仓库里一张图片资源都没有 |
 | 着色器 | 手写 GLSL（天空三段渐变、卡通描边外壳） | 这两处固定管线做不了 |
 | 动画 | **纯代码关节动画**，无动画文件 | 一套 `damp()` 指数插值驱动所有状态，无 glTF / 无骨骼文件 |
-| UI | **纯 CSS + DOM**，内嵌 base64 WOFF2 字体 | 图标和角色小头像全部 CSS 拼，无图标库、无图片 |
+| UI | **纯 CSS + DOM**，`font/` 下自托管 Lilita One（woff2） | 图标和角色小头像全部 CSS 拼，无图标库、无图片 |
 | 存档 | `localStorage` 单键 JSON | 就一个玩家、一份存档，够用 |
-| 打包 | 60 行 Python 脚本 `build_dist.py` | 把 `<script src>` 内联成单文件，仅此而已 |
+| 本地服务 | `server/serve.py`（Python 标准库 `http.server`） | 只做静态文件服务 + 正确的 `.js` MIME；配置在 `conf/serve.json` |
+| 打包 | `tools/build_dist.py` + `conf/build.json` | 按清单打 zip 并附 `MANIFEST.txt`，不做内联 |
 
 ### 7.2 渲染管线
 
@@ -497,8 +546,8 @@ WebGLRenderer（antialias, powerPreference: 'high-performance'）
 
 | 指标 | 数值 |
 |---|---|
-| Draw calls | ~890 |
-| 三角面 | ~99k |
+| Draw calls | 冷启动 ~880，长距离后最高 ~1040 |
+| 三角面 | 冷启动 ~98k，长距离后最高 ~195k |
 | 纹理 | 全部 CanvasTexture，无外部加载 |
 | 常驻对象 | 障碍/金币全部池化，稳态下 0 分配 |
 
@@ -506,7 +555,7 @@ Draw call 偏高是因为每个障碍由多个 Mesh 拼（车厢 = 车体 + 车�
 
 ### 7.4 调试与回归
 
-所有调试钩子都是「URL 带参数 → 结果写进 `document.title` → `--dump-dom` 读回来」，不依赖测试框架。完整的参数表见 [README](../README.md#调试参数)，验收用例见 [需求文档第 8 节](./requirements.md#8-验收标准)。
+所有调试钩子都是「URL 带参数 → 结果写进 `document.title` → `--dump-dom` 读回来」，不依赖测试框架。完整参数表见 [测试文档第 3 节](./testing.md#3-调试钩子清单)，自动化用例见 [测试文档第 4 节](./testing.md#4-自动化用例)，验收标准见 [需求文档第 8 节](./requirements.md#8-验收标准)。
 
 | 钩子 | 守的不变量 |
 |---|---|

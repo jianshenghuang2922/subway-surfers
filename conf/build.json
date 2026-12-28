@@ -1,0 +1,25 @@
+{
+  "name": "subway-surfers-3d",
+  "version": "1.4.0",
+  "include": [
+    "index.html",
+    "README.md",
+    "CHANGELOG.md",
+    "src",
+    "asset",
+    "conf",
+    "font",
+    "server",
+    "tools",
+    "tests",
+    "docs"
+  ],
+  "exclude_names": [
+    ".DS_Store",
+    "Thumbs.db"
+  ],
+  "exclude_globs": [
+    "*.mp4",
+    "shot_*.png"
+  ]
+}
