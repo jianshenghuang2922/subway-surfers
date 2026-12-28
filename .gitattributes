@@ -1,0 +1,4 @@
+# 脚本换行符：sh/command 必须 LF（macOS/Linux 下 CRLF 会执行失败），bat 用 CRLF
+*.sh text eol=lf
+*.command text eol=lf
+*.bat text eol=crlf
