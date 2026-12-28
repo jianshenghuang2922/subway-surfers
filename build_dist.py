@@ -49,12 +49,17 @@ def main():
     write(single, out)
 
     zip_path = os.path.join(DIST, 'subway-surfers-3d-v%s.zip' % ver)
-    files = ['index.html', 'game.js', 'three.min.js', 'README.md']
+    files = ['index.html', 'game.js', 'three.min.js', 'README.md',
+             'docs/requirements.md', 'docs/design.md',
+             'docs/images/menu.png', 'docs/images/gameplay.png',
+             'docs/images/shop.png', 'docs/images/chars.png']
     with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
         for name in files:
             p = os.path.join(ROOT, name)
             if os.path.exists(p):
                 z.write(p, 'subway-surfers-3d/' + name)
+            else:
+                print('skip (not found): %s' % name)
 
     print('single: %s  (%.0f KB)' % (single, os.path.getsize(single) / 1024))
     print('zip   : %s  (%.0f KB)' % (zip_path, os.path.getsize(zip_path) / 1024))
