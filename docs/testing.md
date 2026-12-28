@@ -1,6 +1,6 @@
 # 测试文档 · 地铁跑酷 3D
 
-> 版本 v1.4.1 ｜ 最后更新 2026-12-28
+> 版本 v1.4.2 ｜ 最后更新 2026-12-28
 > 配套文档：[需求文档](./requirements.md) ｜ [设计文档](./design.md) ｜ [多轮对话记录](./collaboration.md)
 
 本文档说明**怎么验证这个游戏是对的**：测试策略、调试钩子、自动化用例、历史缺陷回归记录。
@@ -15,7 +15,7 @@
 
 | 层级 | 手段 | 覆盖 | 执行方式 |
 |---|---|---|---|
-| L1 静态检查 | `node --check` 逐模块语法检查；HTTP 探活关键资源 | 模块语法、路径引用、MIME 类型 | 开发时 / `assets` 用例 |
+| L1 静态检查 | `node --check` 逐模块语法检查；**模块引用图可达性**；HTTP 探活关键资源 | 模块语法、孤立模块（副作用模块漏 import）、路径引用、MIME 类型 | `modules` / `assets` 用例 |
 | L2 自动化回归 | `tests/regression.py`：无头 Chrome + 调试钩子 + 标题断言 | 启动、生成器不变量、碰撞、坡道轨迹、抓捕状态机、商店链路 | `python tests/regression.py` |
 | L3 视觉与手感 | 截图对照本地录屏、人工试玩 | 建模比例、配色、动画手感、UI 布局 | 发布前手工 |
 
@@ -35,7 +35,7 @@
 | 视口 | 1280×720 |
 | 服务 | `python server/serve.py <port> --no-open`（Python 3.7+ 标准库） |
 | 操作系统 | Windows 10/11 实测；脚本本身跨平台 |
-| 用例数 | 11（自动）+ 6（手工） |
+| 用例数 | 13（自动）+ 6（手工） |
 
 手动跑单个钩子：
 
@@ -64,7 +64,7 @@ python server/serve.py 8123 --no-open
 | `auto=1` | 跳过菜单直接开局，钩子脚本入口 |
 | `nointro=1` | 跳过开场追捕镜头（`S.introT = INTRO_DUR`） |
 | `ff=N` | 以 1/60 秒步长空跑 N 帧后冻结，截图状态与机器速度无关 |
-| `god=1` | 无敌模式（部分钩子内部自动开启） |
+| `god=1` | 撞不死（碰撞判定跳过），按键 / 截图测试时用，免得半路被障碍打断 |
 | `dump=1` | 把活动障碍、玩家高度、行程、速度、分段、对象池计数、draw call 写进标题（前缀 `DBG `） |
 | `jumpAt=N` / `slideAt=N` | 第 N 帧注入跳跃 / 滑铲缓冲，配合 `ff` 检查动作 |
 
@@ -83,6 +83,7 @@ python server/serve.py 8123 --no-open
 | `mtrain=1` | `MT ` | 放一列会开的火车跑 1 秒，验证它比地面滚得快 |
 | `bbox=1` | `BBOX ` | 量角色 / 各障碍的视觉包围盒，核对视觉高度与碰撞高度 |
 | `obdemo=1` / `side=1` / `flowdemo=1` | — | 摆样式检查用场景（障碍陈列 / 两侧火车 / 车流走廊） |
+| `keytest=1` | `KEY ` | 合成 `keydown` 事件走真实输入链路：左移 → 右移×2 → 跳跃，输出位移与跳跃峰值 |
 
 ### 3.3 UI 钩子
 
@@ -120,12 +121,15 @@ python tests/regression.py --port 8123  # 复用已起的服务
 | TC-09 | guard_leave | `?auto=1&nointro=1&gl=12` | `guard=hidden has=false` | FR-5.3 |
 | TC-10 | guard_relife | `?auto=1&nointro=1&hit=120&hits=2&gap=700` | `state=playing guard=hidden has=false` | FR-5.3 |
 | TC-11 | shop_buy | `?ui=buy` | `shop=true owned=true cur=tricky` | FR-6.3、FR-8.4 |
+| TC-12 | modules | 静态：解析 `src/` 全部 `import` | 从 `main.js` 出发无孤立模块；`sky/lights/ground/sidewalk/input` 5 个副作用模块可达 | FR-9.1 |
+| TC-13 | input | `?auto=1&nointro=1&god=1&keytest=1` | `L px=-3.1x`、`R px=3.1x`、`U maxPy≥1`、`air=true` | FR-2.1、FR-2.2 |
 
 ### 最近一次执行结果
 
 ```
-2026-12-28  v1.4.0（模块拆分后）  python tests/regression.py
+2026-12-28  v1.4.2  python tests/regression.py
 
+  PASS modules         模块引用图：无孤立模块，副作用模块都可达
   PASS assets          静态资源可访问
   PASS boot            冷启动：模块加载、场景构建、主循环
   PASS overlap         60 秒内坡道不与同车道障碍在 z 上重叠
@@ -137,8 +141,9 @@ python tests/regression.py --port 8123  # 复用已起的服务
   PASS guard_leave     追捕者 10 秒后退场
   PASS guard_relife    退场后再撞只是重新被逮住
   PASS shop_buy        未解锁角色 → 商店 → 购买 链路
+  PASS input           键盘输入：左移 / 右移 / 跳跃生效
 
-11/11 通过
+13/13 通过
 ```
 
 ---
@@ -179,6 +184,24 @@ python tests/regression.py --port 8123  # 复用已起的服务
 - **结果**：11/11 通过；无头浏览器控制台除 Three.js r150 自身的弃用提示外无任何报错
 - **附带修复**：`tools/build_dist.py` 旧的单文件内联逻辑对 `<script type="module">` 失效 → 改为按 `conf/build.json` 打 zip
 
+### BUG-004 黑屏 / 无法换道跳跃（v1.4.2）
+
+- **现象**：主菜单能出，但 3D 场景发黑、只有零星光点；进游戏后按方向键、空格没反应
+- **根因**：拆分时 `src/world/sky.js`、`lights.js`、`ground.js`、`sidewalk.js`、`src/game/input.js` 这 5 个模块是**纯副作用模块**（顶层直接往 scene 里加东西、直接 `window.addEventListener`），没有任何导出被别的文件引用，自动生成的 `import` 语句里就漏掉了 —— 模块文件存在，但永远不会执行
+- **修法**：`src/main.js` 显式副作用导入：
+  ```js
+  import './world/sky.js';
+  import './world/lights.js';
+  import './world/ground.js';
+  import './world/sidewalk.js';
+  import './game/input.js';
+  ```
+- **防回归**：
+  - TC-12 `modules`：静态解析 `src/` 引用图，从 `main.js` 出发必须能到达全部 31 个模块，并单独点名这 5 个副作用模块
+  - TC-13 `input`：新增 `?keytest=1` 钩子，在页面内合成 `keydown` 走真实监听，断言左移 `-3.18`、右移 `3.18`、跳跃峰值 `≥1` 且 `air=true`
+- **同时补上**：`?god=1` 之前只写在文档里没实现，这次在 `hooks.js` 里真正生效（按键测试需要它避免半路撞死）
+- **验证**：13/13 通过；截图确认天空 / 灯光 / 地面 / 人行道 / 栅栏恢复
+
 ---
 
 ## 6. 手工 / 探索性用例
@@ -216,5 +239,6 @@ python tests/regression.py --port 8123  # 复用已起的服务
 | 2026-12-02 | v1.3.1 | 手工钩子 | `overlap=150` × 4 `hits=0` | BUG-001 |
 | 2026-12-02 | v1.3.2 | 手工钩子 | `shadow=120` × 3 `ride=0`；`rampdemo` `n=0` | BUG-002 |
 | 2026-12-28 | v1.4.0 | 11 | **11/11 通过** | 模块拆分后回归，BUG-003 |
+| 2026-12-28 | v1.4.2 | 13 | **13/13 通过** | 修复 5 个副作用模块漏导入，新增 modules / input 用例，BUG-004 |
 
 > 每次发布前在 §8 追加一行，并在 §4「最近一次执行结果」更新输出。

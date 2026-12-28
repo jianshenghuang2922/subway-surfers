@@ -123,7 +123,7 @@ python server/serve.py
 |---|---|
 | [docs/requirements.md](docs/requirements.md) | **要做什么**：功能需求 FR-1~9、非功能需求、验收标准、版本记录 |
 | [docs/design.md](docs/design.md) | **怎么做**：工程目录 / 模块划分 / 角色 / 地图 / 障碍与地形 / 关卡 / 玩法系统 / UI / 技术架构 |
-| [docs/testing.md](docs/testing.md) | **怎么验证**：测试策略、调试钩子清单、11 个自动化用例、历史缺陷回归记录 |
+| [docs/testing.md](docs/testing.md) | **怎么验证**：测试策略、调试钩子清单、13 个自动化用例、历史缺陷回归记录 |
 | [docs/collaboration.md](docs/collaboration.md) | **怎么来的**：与 AI agent 的 32 轮对话记录、需求变更轨迹、经验教训 |
 | [CHANGELOG.md](CHANGELOG.md) | **改了什么**：逐版本变更日志 |
 
@@ -200,7 +200,7 @@ python server/serve.py
 # 本地运行（或直接双击 start.bat / start.command）
 python server/serve.py
 
-# 自动化回归（无头 Chrome，11 项断言）
+# 自动化回归（无头 Chrome，13 项断言）
 python tests/regression.py
 
 # 只跑某一类
@@ -231,6 +231,7 @@ URL 上带参数可以直接跳到某个状态或跑一段自检，结果写进 
 | `?hit=N&hits=K&gap=F` | 连撞 K 次、间隔 F 帧，验证两段式抓捕 |
 | `?gl=N` | 撞一次后空跑 N 秒，验证追捕者 10 秒退场 |
 | `?ui=buy` / `?ui=reset` / `?ui=probe` | 商店链路 / 清存档 / 量头像布局 |
+| `?keytest=1` | 合成键盘事件跑「左移 → 右移×2 → 跳跃」，回归输入链路 |
 | `?panel=chars\|shop` | 直接打开角色 / 商店面板 |
 | `?god=1` / `?charcam=1` / `?jumpAt=N` / `?slideAt=N` | 无敌 / 正面机位 / 定点触发动作 |
 

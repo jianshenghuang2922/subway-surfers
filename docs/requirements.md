@@ -1,6 +1,6 @@
 # 需求文档 · 地铁跑酷 3D
 
-> 版本 v1.4.1 ｜ 最后更新 2026-12-28
+> 版本 v1.4.2 ｜ 最后更新 2026-12-28
 > 配套文档：[设计文档](./design.md) ｜ [测试文档](./testing.md) ｜ [多轮对话记录](./collaboration.md) ｜ [变更日志](../CHANGELOG.md)
 
 ---
@@ -144,7 +144,7 @@
 | FR-9.3 | 配置外置 | `conf/serve.json`（端口/根目录/缓存）、`conf/build.json`（发布清单/版本号） |
 | FR-9.4 | 可重复打包 | `python tools/build_dist.py` 按 `conf/build.json` 产出 zip 并附 `MANIFEST.txt` |
 | FR-9.5 | 文档齐备 | 需求 / 设计 / 测试 / 对话记录 / 变更日志 五份，随代码同版本管理 |
-| FR-9.6 | 自动化回归 | `python tests/regression.py` 一条命令跑完 11 项断言 |
+| FR-9.6 | 自动化回归 | `python tests/regression.py` 一条命令跑完 13 项断言（含模块引用图与键盘输入） |
 
 ---
 
@@ -198,7 +198,9 @@
 
 | 验收项 | 命令 | 通过条件 | 自动化用例 |
 |---|---|---|---|
+| 模块可达 | 静态解析 `src/` 引用图 | 无孤立模块，5 个副作用模块可达 | `modules` |
 | 冷启动 | `?auto=1&nointro=1&dump=1` | `st=playing`、`calls>100`、无 `!HIDDEN` | `boot` |
+| 键盘操作 | `?auto=1&nointro=1&god=1&keytest=1` | 左移 `-3.18`、右移 `3.18`、跳跃峰值 `≥1` 且 `air=true` | `input` |
 | 布局不重叠 | `?auto=1&overlap=150` | `hits=0`，`ramps` 不为 0 | `overlap` |
 | 车顶 / 坡道不误判 | `?auto=1&shadow=120` | `ride=0` | `shadow` |
 | 上坡 → 车顶 → 下坡连续 | `?auto=1&rampdemo=1&ramplog=1` | 峰值 4.76、结尾 0.00、单调 | `ramp_up_down` |
@@ -222,6 +224,7 @@
 | v1.3.2 | 2026-12-02 | 修复从车顶踩上下坡时被误判撞车（下坡起点突然死亡） |
 | v1.4.0 | 2026-12-28 | 单体 `game.js` 拆成 31 个 ES 模块；工程目录分层（`asset/ conf/ font/ server/ tools/ tests/`）；改为本地服务启动；补测试文档与自动化回归 |
 | v1.4.1 | 2026-12-28 | 新增一键启动脚本 `start.bat` / `start.command` / `start.sh`；`file://` 提示页改为引导双击启动脚本 |
+| v1.4.2 | 2026-12-28 | 修复拆分时 5 个副作用模块（天空/灯光/地面/人行道/输入）漏 import 导致的黑屏与无法操作；补 `?god=1`、`?keytest=1` 钩子与 modules/input 回归用例 |
 
 ---
 

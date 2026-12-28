@@ -1,6 +1,6 @@
 # 设计文档 · 地铁跑酷 3D
 
-> 版本 v1.4.1 ｜ 最后更新 2026-12-28
+> 版本 v1.4.2 ｜ 最后更新 2026-12-28
 > 配套文档：[需求文档](./requirements.md) ｜ [测试文档](./testing.md) ｜ [多轮对话记录](./collaboration.md) ｜ [变更日志](../CHANGELOG.md)
 
 本文档回答「**怎么做**」。按领域分成七块：架构总览 → 角色 → 地图 → 障碍与地形 → 关卡 → 玩法系统 → 交互与技术。
@@ -74,6 +74,8 @@
 | debug | `hooks.js` | 所有 URL 调试钩子，见 [测试文档](./testing.md#3-调试钩子清单) |
 
 **依赖方向**：`core ← world / entities ← systems ← game ← main.js`，`debug/hooks.js` 只被 `main.js` 在启动末尾调用。唯一的互相引用是 `ui/hud.js ↔ ui/shop.js`（hud 调 `renderMenu`，shop 调 `showCard/showToast`），两者都不在模块顶层立即调用对方的函数，ESM 下安全。
+
+> **注意副作用模块**：`world/sky.js`、`lights.js`、`ground.js`、`sidewalk.js`、`game/input.js` 的顶层代码直接往 scene 里加物体或注册 `window` 监听，没有任何导出被别处引用 —— 它们必须在 `main.js` 里以 `import './world/sky.js'` 这种**副作用导入**显式写出来，漏掉就会静默失效（v1.4.1 的黑屏 + 键盘无响应就是这么来的，见 [testing.md BUG-004](./testing.md#bug-004-黑屏--无法换道跳跃v142)）。`tests/regression.py` 的 `modules` 用例会静态检查这一点。
 
 ### 0.3 状态为什么集中在 `S`
 
