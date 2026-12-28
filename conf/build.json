@@ -1,8 +1,11 @@
 {
   "name": "subway-surfers-3d",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "include": [
     "index.html",
+    "start.bat",
+    "start.sh",
+    "start.command",
     "README.md",
     "CHANGELOG.md",
     "src",

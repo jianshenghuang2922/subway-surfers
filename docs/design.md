@@ -1,6 +1,6 @@
 # 设计文档 · 地铁跑酷 3D
 
-> 版本 v1.4.0 ｜ 最后更新 2026-12-28
+> 版本 v1.4.1 ｜ 最后更新 2026-12-28
 > 配套文档：[需求文档](./requirements.md) ｜ [测试文档](./testing.md) ｜ [多轮对话记录](./collaboration.md) ｜ [变更日志](../CHANGELOG.md)
 
 本文档回答「**怎么做**」。按领域分成七块：架构总览 → 角色 → 地图 → 障碍与地形 → 关卡 → 玩法系统 → 交互与技术。
@@ -27,6 +27,7 @@
 ```
 地铁跑酷/
 ├── index.html            入口页：UI 样式 + 面板 DOM + 加载 three 与 src/main.js
+├── start.bat / start.command / start.sh   一键启动脚本（Windows / macOS / Linux）
 ├── README.md             项目入口文档
 ├── CHANGELOG.md          版本变更日志
 ├── docs/                 需求 / 设计 / 测试 / 对话记录 + images/

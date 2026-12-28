@@ -27,10 +27,20 @@
 
 > 源码是原生 ES 模块，浏览器不允许 `file://` 下 `import`，所以**不能直接双击 `index.html`**（会看到一页提示）。起一个本地服务即可，不需要 `npm install`，不需要构建。
 
+**一键启动**（双击即用，不用敲命令）：
+
+| 系统 | 双击这个文件 |
+|---|---|
+| Windows | `start.bat` |
+| macOS | `start.command` |
+| Linux / Git Bash | `./start.sh` |
+
+脚本会起本地服务并自动打开浏览器（默认 `http://localhost:8080`，端口被占自动顺延）。
+
 **下载玩**（[Releases](https://github.com/jianshenghuang2922/subway-surfers/releases/latest)）：
 
 ```bash
-# 解压 subway-surfers-3d-v1.4.0.zip，进入目录后：
+# 解压 subway-surfers-3d-v1.4.1.zip，进入目录后：
 python server/serve.py
 # → 自动选端口并打开浏览器，默认 http://localhost:8080
 ```
@@ -45,6 +55,7 @@ python server/serve.py
 
 | 命令 | 说明 |
 |---|---|
+| 双击 `start.bat` / `start.command` | 等价于下面的命令，一键启动 |
 | `python server/serve.py` | 默认读 `conf/serve.json`（8080），端口被占自动顺延，自动开浏览器 |
 | `python server/serve.py 9000` | 指定端口 |
 | `python server/serve.py --no-open` | 不开浏览器 |
@@ -145,6 +156,9 @@ python server/serve.py
 ```
 地铁跑酷/
 ├── index.html              入口页：UI 样式 + 面板 DOM + 加载 three 与 src/main.js
+├── start.bat               一键启动（Windows，双击）
+├── start.command           一键启动（macOS，双击）
+├── start.sh                一键启动（Linux / Git Bash）
 ├── README.md
 ├── CHANGELOG.md
 ├── docs/                   需求 / 设计 / 测试 / 对话记录 + images/
@@ -183,7 +197,7 @@ python server/serve.py
 ## 开发与测试
 
 ```bash
-# 本地运行
+# 本地运行（或直接双击 start.bat / start.command）
 python server/serve.py
 
 # 自动化回归（无头 Chrome，11 项断言）

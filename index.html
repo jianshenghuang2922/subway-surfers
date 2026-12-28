@@ -627,12 +627,13 @@
       d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#1a1020;color:#f4e8de;' +
         'font:16px/1.9 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;padding:32px';
       d.innerHTML = '<div style="max-width:580px">' +
-        '<h2 style="margin:0 0 12px;color:#ffb490">请用本地服务打开</h2>' +
-        '<p>源码按功能拆成了 ES 模块（<code>src/</code>），浏览器的安全策略不允许在 <code>file://</code> 下加载模块。</p>' +
-        '<p>在项目根目录执行：</p>' +
+        '<h2 style="margin:0 0 12px;color:#ffb490">请用一键启动脚本打开</h2>' +
+        '<p>源码按功能拆成了 ES 模块（<code>src/</code>），浏览器不允许在 <code>file://</code> 下加载模块，需要起一个本地服务。</p>' +
+        '<p style="margin:14px 0 4px"><b>Windows</b>：双击项目根目录的 <code>start.bat</code></p>' +
+        '<p style="margin:4px 0"><b>macOS</b>：双击 <code>start.command</code>　·　<b>Linux / Git Bash</b>：运行 <code>./start.sh</code></p>' +
+        '<p style="margin:14px 0 4px">等价于手动执行：</p>' +
         '<pre style="background:#2b2030;padding:12px 16px;border-radius:8px;color:#ffd24a">python server/serve.py</pre>' +
-        '<p>脚本会自动选端口并打开浏览器（默认 <code>http://localhost:8080</code>）。</p>' +
-        '<p style="opacity:.7">也可以自己起任意静态服务器，只要把项目根目录挂上去即可。</p>' +
+        '<p style="opacity:.7">脚本会自动选端口并打开浏览器（默认 <code>http://localhost:8080</code>，端口被占自动顺延）。</p>' +
         '</div>';
       document.body.appendChild(d);
     });

@@ -1,6 +1,6 @@
 # 需求文档 · 地铁跑酷 3D
 
-> 版本 v1.4.0 ｜ 最后更新 2026-12-28
+> 版本 v1.4.1 ｜ 最后更新 2026-12-28
 > 配套文档：[设计文档](./design.md) ｜ [测试文档](./testing.md) ｜ [多轮对话记录](./collaboration.md) ｜ [变更日志](../CHANGELOG.md)
 
 ---
@@ -26,7 +26,7 @@
 | 网络 | **运行时不发任何外部请求**；仅本机 `127.0.0.1` 的静态文件服务 |
 | 构建 | **零构建**：没有 `npm install`、没有打包器、没有 `node_modules`，浏览器直接加载 `src/*.js` |
 | 依赖 | 仅一个 Three.js r150 UMD 本地副本（`asset/lib/three.min.js`），其余零依赖 |
-| 启动 | `python server/serve.py`（Python 3.7+ 标准库，无第三方包），配置在 `conf/serve.json` |
+| 启动 | 一键脚本 `start.bat` / `start.command` / `start.sh`，或 `python server/serve.py`（Python 3.7+ 标准库，无第三方包），配置在 `conf/serve.json` |
 | 分发 | 源码 zip（含 `src/ asset/ conf/ font/ server/ docs/`），解压后同样用 `server/serve.py` 启动 |
 
 > 为什么必须起本地服务：浏览器的安全策略不允许 `file://` 页面加载 ES Module。直接双击 `index.html` 会看到一页提示，而不是白屏。
@@ -37,7 +37,7 @@
 
 | 场景 | 用户动作 | 系统响应 |
 |---|---|---|
-| 第一次打开 | 执行 `python server/serve.py` | 自动选端口并打开浏览器，主菜单直接出，不要求注册 / 登录 / 联网 |
+| 第一次打开 | 双击 `start.bat` / `start.command`（或 `./start.sh`） | 自动选端口并打开浏览器，主菜单直接出，不要求注册 / 登录 / 联网 |
 | 开一局 | 点「开始」或按任意方向键 | 开场镜头 → 进入跑酷 |
 | 玩的时候 | 左右滑 / 上下滑 / 空格 | 换道 / 跳 / 滑铲，延迟 ≤ 1 帧 |
 | 死了 | 看结算 | 显示分数、距离、金币、最高分，可一键重开 |
@@ -140,7 +140,7 @@
 | 编号 | 需求 | 验收点 |
 |---|---|---|
 | FR-9.1 | 功能模块化：一个功能点一个文件 | `src/` 下按 `core / world / entities / systems / ui / game / debug` 分层 |
-| FR-9.2 | 本地一键启动 | `python server/serve.py`，端口冲突自动顺延，默认自动开浏览器 |
+| FR-9.2 | 本地一键启动 | 双击 `start.bat` / `start.command`（Linux 用 `./start.sh`）即起服务；底层是 `python server/serve.py`，端口冲突自动顺延，默认自动开浏览器 |
 | FR-9.3 | 配置外置 | `conf/serve.json`（端口/根目录/缓存）、`conf/build.json`（发布清单/版本号） |
 | FR-9.4 | 可重复打包 | `python tools/build_dist.py` 按 `conf/build.json` 产出 zip 并附 `MANIFEST.txt` |
 | FR-9.5 | 文档齐备 | 需求 / 设计 / 测试 / 对话记录 / 变更日志 五份，随代码同版本管理 |
@@ -221,6 +221,7 @@
 | v1.3.1 | 2026-12-02 | 修复坡道与后续障碍在 z 上重叠导致的死亡 |
 | v1.3.2 | 2026-12-02 | 修复从车顶踩上下坡时被误判撞车（下坡起点突然死亡） |
 | v1.4.0 | 2026-12-28 | 单体 `game.js` 拆成 31 个 ES 模块；工程目录分层（`asset/ conf/ font/ server/ tools/ tests/`）；改为本地服务启动；补测试文档与自动化回归 |
+| v1.4.1 | 2026-12-28 | 新增一键启动脚本 `start.bat` / `start.command` / `start.sh`；`file://` 提示页改为引导双击启动脚本 |
 
 ---
 

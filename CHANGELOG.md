@@ -2,6 +2,14 @@
 
 本项目遵循 `v1.x.y`：`x` 加功能或改结构，`y` 修 bug。
 
+## v1.4.1 · 2026-12-28
+
+**启动方式**
+
+- 新增一键启动脚本：`start.bat`（Windows，双击）、`start.command`（macOS，双击）、`start.sh`（Linux / Git Bash）
+- 脚本自动定位项目目录、检测 `python3` / `python`，再调用 `server/serve.py`（端口冲突自动顺延并打开浏览器）
+- `index.html` 在 `file://` 下的提示页改为引导双击启动脚本；发布包清单纳入三个启动脚本
+
 ## v1.4.0 · 2026-12-28
 
 **工程结构**
