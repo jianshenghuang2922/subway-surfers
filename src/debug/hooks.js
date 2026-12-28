@@ -66,6 +66,30 @@ export function runDebugHooks() {
     setTimeout(() => {
       startGame();
       if (/[?&]nointro=1/.test(location.search)) S.introT = INTRO_DUR;   // 跳过开场镜头，方便截图
+      // ?god=1 撞不死（碰撞判定直接跳过），按键 / 截图测试时用，免得半路被障碍打断
+      if (/[?&]god=1/.test(location.search)) S.godMode = true;
+      // ?keytest=1 合成键盘事件跑一遍「左移 → 右移×2 → 跳跃」，
+      // 走的是真实的 keydown 监听（input.js），用来回归"界面能操作"这条链路
+      if (/[?&]keytest=1/.test(location.search)) {
+        const fire = key => window.dispatchEvent(new KeyboardEvent('keydown', { key: key, bubbles: true }));
+        const run = n => { for (let i = 0; i < n; i++) update(1 / 60); };
+        const out = ['b px=' + player.x.toFixed(2)];
+        fire('ArrowLeft'); run(30);
+        out.push('L px=' + player.x.toFixed(2));
+        fire('ArrowRight'); fire('ArrowRight'); run(30);
+        out.push('R px=' + player.x.toFixed(2));
+        fire('ArrowUp');
+        let maxPy = 0, air = false;
+        for (let i = 0; i < 40; i++) {
+          update(1 / 60);
+          if (player.y > maxPy) maxPy = player.y;
+          if (!player.onGround) air = true;
+        }
+        out.push('U maxPy=' + maxPy.toFixed(2) + ' air=' + air);
+        document.title = 'KEY ' + out.join(' | ');
+        S.state = 'paused';
+        renderer.render(scene, camera);
+      }
       // ?rampdemo=N 摆一段带坡道的火车组（N=1/2/3 条并排车道），
       // 验证"上坡 → 车顶 → 下坡"，N=2/3 时还能验证车顶上换道
       const rdemo = /[?&]rampdemo=(\d)/.exec(location.search);

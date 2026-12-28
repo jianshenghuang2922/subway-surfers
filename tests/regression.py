@@ -8,8 +8,10 @@
     python tests/regression.py --port 8123  # 复用已启动的服务
 
 用例与 docs/testing.md 的「自动化用例」表一一对应。
+其中 modules 是静态检查（模块引用图），input 用 ?keytest=1 钩子在页面内合成按键事件。
 """
 import html
+import io
 import os
 import re
 import socket
@@ -98,7 +100,54 @@ CASES = [
      has('HIT state=playing', 'guard=hidden', 'has=false'), '退场后再撞只是重新被逮住'),
     ('shop_buy', 'ui=buy',
      has('UI shop=true', 'owned=true', 'cur=tricky'), '未解锁角色 → 商店 → 购买 链路'),
+    ('input', 'auto=1&nointro=1&god=1&keytest=1',
+     lambda t: (
+         t.startswith('KEY ') and re.search(r'L px=-3\.\d', t) and re.search(r'R px=3\.\d', t)
+         and re.search(r'U maxPy=[1-9]', t) and 'air=true' in t,
+         '按键未生效: %s' % t[:160]),
+     '键盘输入：左移 / 右移 / 跳跃生效'),
 ]
+
+# 副作用模块清单：这些文件只靠「被 import 一次」来执行顶层代码，漏掉就会静默失效
+SIDE_EFFECT_MODULES = [
+    'src/world/sky.js', 'src/world/lights.js', 'src/world/ground.js',
+    'src/world/sidewalk.js', 'src/game/input.js',
+]
+
+
+def check_modules():
+    """静态检查 src/ 的引用图：从 main.js 出发必须能到达全部模块（不许有孤岛）"""
+    src_root = os.path.join(ROOT, 'src')
+    mods = {}
+    for base, _dirs, files in os.walk(src_root):
+        for fn in files:
+            if not fn.endswith('.js'):
+                continue
+            path = os.path.join(base, fn)
+            rel = os.path.relpath(path, ROOT).replace('\\', '/')
+            text = io.open(path, encoding='utf-8').read()
+            deps = []
+            for m in re.findall(r"(?:from|import)\s+'(\.[^']+)'", text):
+                deps.append(os.path.normpath(os.path.join(os.path.dirname(rel), m)).replace('\\', '/'))
+            mods[rel] = deps
+
+    seen = set()
+
+    def dfs(k):
+        if k in seen:
+            return
+        seen.add(k)
+        for d in mods.get(k, []):
+            dfs(d)
+
+    dfs('src/main.js')
+    orphans = sorted(set(mods) - seen)
+    if orphans:
+        return (False, '未被 import 的模块（顶层代码不会执行）: ' + ', '.join(orphans))
+    missing = [m for m in SIDE_EFFECT_MODULES if m not in seen]
+    if missing:
+        return (False, '副作用模块不可达: ' + ', '.join(missing))
+    return (True, '%d 个模块全部可达' % len(mods))
 
 
 # ---------------------------------------------------------------- 基础设施
@@ -141,7 +190,7 @@ def http_status(url):
         return getattr(e, 'code', 0)
 
 
-def run_case(chrome, base, name, query, check, desc, budget=8000):
+def run_case(chrome, base, name, query, check, desc, budget=9000):
     url = base + 'index.html?' + query
     cmd = [chrome, '--headless=new', '--disable-gpu', '--hide-scrollbars',
            '--window-size=1280,720', '--virtual-time-budget=%d' % budget,
@@ -183,6 +232,9 @@ def main():
             raise SystemExit('本地服务没起来：%s' % base)
 
         results = []
+        if not only or 'modules' in only or only == 'all':
+            ok, msg = check_modules()
+            results.append(('modules', ok, msg, '模块引用图：无孤立模块，副作用模块都可达'))
         # 静态资源可达性（模块、三方库、字体、配置）
         if not only or 'assets' in only:
             bad = []

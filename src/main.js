@@ -14,6 +14,14 @@ import { bootPanel } from './ui/boot.js';
 import { cardChars, cardPause, cardShop, cardStart, showCard } from './ui/hud.js';
 import { applyChar, renderChars, renderMenu, renderShop } from './ui/shop.js';
 
+/* ---- 副作用模块：只做「往场景里加东西」或「注册监听」，没有导出被别处引用，
+   所以必须显式 import 一次，否则模块代码根本不会执行（v1.4.1 就漏了这 5 行）---- */
+import './world/sky.js';        // 天空球（三段渐变）
+import './world/lights.js';     // 半球光 + 主光 + 补光 + 轮廓光
+import './world/ground.js';     // 地面 + 道床
+import './world/sidewalk.js';   // 路缘 + 人行道 + 石基 + 铁栅栏
+import './game/input.js';       // 键盘 / 触屏监听（换道、跳跃、滑铲、暂停、重开）
+
 if (THREE.ColorManagement) THREE.ColorManagement.enabled = true;
 
 if (typeof THREE === 'undefined') {
